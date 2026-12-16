@@ -1,7 +1,9 @@
 # ya_crmath_lib
 ya_crmath_lib is a portable C maths library that should always give the same results independent of the C compiler / processor / operating system.
 Functions are named cr_* which is a syntax proposed for a future C standard, "cr_" standing for "correct rounding".
-Note this library contains a small subset of all the C maths functions - just enough for wmawk2.c initially (sin,cos,atan2,exp,log,sqrt).
+Note this library contains a small subset of all the C maths functions - just enough for wmawk2.c initially (sin, cos, atan2, exp, log, sqrt, pow).
+
+1v1 adds ya_tan, ya_asin, ya_acos functions which do not meet the "cr_" accuracy requirements but are more accurate than the UCRT implementations and should always give the same results independent of the C compiler / processor / operating system.
 
 It was created as the wmawk2 test program showed up differences between the windows 32 and 64 bit executables with sin() giving slightly different results.
 According to https://blog.r-project.org/2026/01/06/debugging-sensitivity-to-c-math-library-and-mingw-w64-v12/  
@@ -20,13 +22,14 @@ The sqrt function at https://gitlab.com/gtd-gmbh/libmcs/-/blob/core-math/libm/ma
 "accuracy.pdf" also provides the definition of "ulp" that is used here as a measure of accuracy, with 0.500 ulp meaning the results are as accurate as possible and larger values meaning lower accuracy.
 
 cr_sqrt.c is from musl-1.2.6  - which is MIT licensed see below.
+From 1v1 cr_sqrt() is implemented as a single assembler instruction for processors that support this (SSE2 and above).
 
-Other functions are from the CORE-MATH project ( https://core-math.gitlabpages.inria.fr/ ) which is also under the MIT license.
+Other cr_xxx functions are from the CORE-MATH project ( https://core-math.gitlabpages.inria.fr/ ) which is also under the MIT license.
 
 The CORE-MATH projects mission is to provide on-the-shelf high performance open-source mathematical functions with correct rounding that can be integrated into current mathematical libraries.
-This library does not provide a binary64 sqrt function, but does provide sin,cos,atan2,exp,log.
+This library does not provide a binary64 sqrt function, but does provide sin,cos,atan2,exp,log, pow.
 Note that I actually used the code from core-math-binary64, a cross-platform library with binary64 methods from CORE-MATH designed by Bob Burger at https://github.com/indigobio/core-math-binary64 .
-This says "The implementation is a snapshot of the src/binary64 directory of the CORE-MATH project at commit 4acb80ff2b6fc614023a1ada2110bf7625d3cf8c from 2026-07-29, with the build and testing infrastructure removed. The function sources are otherwise unchanged."
+This says "The implementation is a snapshot of the src/binary64 directory of the CORE-MATH project, with the build and testing infrastructure removed. The function sources are otherwise unchanged."
 
 The author of this library (ya_crmath_lib, Peter Miller) added some portability improvements to these functions (in particular for Intel-32 bit targets), and for the sqrt function provided a significant speedup for compilers that provide 128 bit integer variables.
 He also provided the test code.
@@ -63,7 +66,24 @@ When 1v1 is used within wmawk2 ( https://github.com/p-j-miller/wmawk2 ) a single
 ~~~
 The errors of these are <=1.31ulp (for comparison the same functions in the UCRT are <=1.32ulp)
 
-The test program also tests two recurrences, one that provides sin(n*x) and cos(n*x) and the other just sin(n*x), with n increasing by one each step. These are significantly faster than using ya_sin/ya_cos but while they give reproducible results, they have errors significantly more than 0.500 ulp for very small values of x when n*x is very close to an integer multiple of pi (i.e. when sin(x)=0). The absolute error in this case is still small.
+The test program also tests two recurrences, one that provides sin(n\*x) and cos(n\*x) and the other just sin(n\*x), with n increasing by one each step. These are significantly faster than using ya_sin/ya_cos but while they give reproducible results, they have errors significantly more than 0.500 ulp for very small values of x when n\*x is very close to an integer multiple of pi (i.e. when sin(x)=0). The absolute error in this case is still small.
+
+Version 1v2
+===========
+This release updates the code to the 17-11-2026 core maths release and llvm 23.1.8
+The result of these updates is that the cr_xxx functions are all faster than the ya_xxx functions.
+The cr_sin() and cr_cos() functions in particular are much faster (thanks to the Core-maths team).
+Execution times (secs) within the supplied test program for the complete set of tests for each function are (using i3-10100 processor, with 1v0 and 1v2 being the cr_xxx time and 1v1 being the ya_xxx time):
+
+|function| 1v0 | 1v1 | 1v2 |
+|--------|-----|-----|-----|
+|sqrt	 | 5.86| 1.45| 1.45|
+|log	 | 9.03| 4.03| 4.03|
+|exp	 | 7.37| 4.37| 4.21|
+|sin	 |28.71| 8.90| 6.57|
+|cos	 |26.51| 8.85| 6.45|
+
+More details on execution speeds are given in ya_crmath.h
 
 USE
 ===
@@ -74,7 +94,7 @@ At the start of files using these functions add (you may need to edit the relati
 ~~~
 If YA_CRMATH_LIB_REPLACE is not defined then these functions must be called as for example cr_cos(x), if it is defined then cos(x) will also use the cr_cos(x) function (which makes it simpler to add these functions into existing code).
 
-As of 1v1, by default using YA_CRMATH_LIB_REPLACE will give the ya_xxx functions (as they give the same results as the cr_xxx functions, just faster). A "#if" in ya_crmath.h allows you to quickly revert to the cr_xxx functions if required, and both cr_xxx and ya_xxx functions can be called directly.
+As of 1v2, by default using YA_CRMATH_LIB_REPLACE will give the cr_xxx functions (as they give the same results as the ya_xxx functions, just faster). A "#if" in ya_crmath.h allows you to quickly swap to the ya_xxx functions if required, and both cr_xxx and ya_xxx functions can be called directly.
 
 You will also need to compile and link to all the cr_*.c and ya_*.c files in the directory ya_crmath_lib (see the example compilation in the INSTALLATION section below).  
 You must compile the cr_xxx functions even if you only use the ya_xxx functions, as the ya_xxx functions leverage capability within the cr_xxx.c files.
