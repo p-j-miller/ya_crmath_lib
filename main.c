@@ -1,5 +1,7 @@
 ﻿/* simple test program for ya_math_lib
    Written by Peter Miller, 1/9/2026
+   
+   1v2 5-10-2026 : Added extra test cases from https://gitlab.inria.fr/core-math/core-math/-/jobs/7944869  for cr_pow() - note 1v1 github release still passes. 
  
  The concept for this is https://members.loria.fr/PZimmermann/papers/accuracy.pdf which gives the accuracy of functions in a large number of maths libraries 
  
@@ -13,28 +15,11 @@
  Gcc setup for test program is the same as used for wmawk2 (minimum Windows 11 PC):
 	 -msse4.2
 	-mfpmath=sse
+	-mavx2
 	-mfma
 	-O3
 	-fno-math-errno
 	-DNDEBUG
-
- Execution time (relative to "built in double" function) 1v1b [ so values >1* take longer]:
-Function 	no fma	-mfma	comments
- sqrt 		1.00* 	1.00	(using __builtin_sqrt(x) )
- sqrt		4.01* 	4.02	(using C implementation in cr_sqrt.c )
- log		2.85*	1.30
- exp		1.78*	1.21
- sin		6.25*	3.45
- cos		5.77*	3.27
- atan2		1.35*	1.20
- power		2.58*	1.21	power(x,3)
- 			2.94*	1.37	power(x,0.5)
- 			2.65*	1.19	power(x,-0.5)
-derived functions (see below):
- ya_tan		8.16*	4.38  	1.212ulp 
- ya_asin	3.65*	2.91	1.099 ulp  
- ya_acos 	3.51*	2.89	1.311 ulp  
- sin		0.54*	0.41	1.7e9 ulp using recurrence ("sum" in test program is accurate, this error is near x=2pi where sin(x) is 0 so the size of 1ulp is 2.65-23, the abs error is only  4.6e-14 )
 
  
  Numerical Recipes says "If your programs runtime is dominated by evaluating trigonometric functions you are probably doing something wrong"!
@@ -2512,9 +2497,9 @@ int main(int argc, char *argv[])
  errs=0;
  // first check is just used to initialise variables to sensible values, actual value of x used is not critical, but it must be a valid argument for the function under test  
  x=0x1.fffffffffffffp-1;
-
  y=ref_sqrt_LD((long double)x);
  y_cr=sqrt_under_test(x);
+
  e=fabsl((long double)y_cr-y); // error
  me=e;// use this value as "baseline" for wider test below
  me_x=x;
@@ -2525,6 +2510,56 @@ int main(int argc, char *argv[])
  m_rel_e_y=y;
  m_rel_a=e;	
  rel_e=fabsl(me/y);
+#if 1 /* Add test cases that caused failure with CORE-MATH - https://gitlab.inria.fr/core-math/core-math/-/jobs/7944869 */
+	/* note these test cases are NOT x^3 - the values for both x and power are specified and we use pow() and powl() as references */
+ const double pow_special_vals_x[]={-0x1.10a688680a753p-93,0x0.0000000000001p-1022,0x1.fffffffffffffp-1 };
+ const double pow_special_vals_pow[]={0x1.6p+3,0x0.0000000000001p-1022,0x0.0000000000001p-1022 };
+ printf("Checking values in Power pairs of special values...\n"); 
+ if(nos_elements_in(pow_special_vals_x) != nos_elements_in(pow_special_vals_pow))
+ 	{printf("Error in setup - sizes of pow_special_vals_x [%d] & pow_special_vals_pow [%d] are different!\n",(int)nos_elements_in(pow_special_vals_x),(int)nos_elements_in(pow_special_vals_pow));
+ 	 exit(1);
+ 	}
+ for(int i=0;i<nos_elements_in(pow_special_vals_x);++i)
+	{
+	 x=pow_special_vals_x[i];
+	 double power_req=pow_special_vals_pow[i];
+	 yr=pow(x,power_req);
+	 y_cr=cr_pow(x,power_req);
+	 y=powl((long double)x,(long double)power_req);
+	 // my_printf("  Checking power(%.20g,%.20g): cr_pow() returns %.20g pow() returns %.20g, powl() returns %.20Lg which as a double=%.20g\n",x,power_req,y_cr,yr,y,(double)y);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("  Error: %s(%.20g,%.20g) returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),x,power_req,y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 else if(y_cr!=(double)y)
+	 	{my_printf("  Error Checking power(%.20g,%.20g): cr_pow() returns %.20g pow() returns %.20g, powl() returns %.20Lg which as a double=%.20g\n",x,power_req,y_cr,yr,y,(double)y);
+	 	 ++errs;
+	 	}
+
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 
+			 m_rel_a=e;		  	
+	 	  	}
+	 	}	 	
+	
+	}
+#endif	
  printf("Checking values in special_vals[]...\n");
  for(int i=0;i<nos_elements_in(special_vals);++i)
 	{
@@ -3548,9 +3583,11 @@ For comparison recurence #1 using doubles (without fma), 							0-2*pi gives 1.7
 
 
  if(errs_ulp>0)
- 	printf("**** Note that %d tests that should be 0.500ulp had larger errors\n",errs_ulp);
+ 	printf("\n**** Note that %d tests that should be 0.500ulp had larger errors\n",errs_ulp);
  if(tot_errs>0)
- 	printf("**** Note that %d tests had errors in their NAN/INF handling\n",tot_errs);
+ 	printf("\n**** Note that %d tests had errors in their NAN/INF handling\n",tot_errs);
+ if(errs_ulp==0 && tot_errs==0)
+ 	printf("\n**** All tests passed ****\n");
 #ifdef __BORLANDC__
   printf("Press return to finish:\n");
   getchar();

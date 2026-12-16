@@ -27,16 +27,11 @@ SOFTWARE.
 /* This implementation was possible with the help of Silviu-Ioan Filip,
    who designed the code to generate a rational approximation of atan(z)
    over (0,1). See comments before P[] and Q[] below. */
-   
-/* This file has been edited by Peter Miller 2-9-2026 , changes are marked "Peter Miller"
-   These changes support using -OFast and -m32 (32bit 386 targets)
-   The MIT license still applies.
-*/
 
 #include <fenv.h> // for fenv_t, feholdexcept, fetestexcept, ...
 #include <stdio.h> // needed in case of correct rounding failure
 #include <stdint.h>
-#include "ya_crmath_config.h" /* get configuration - like CORE_MATH_SUPPORT_ERRNO */
+#include "ya_crmath_config.h" /* Peter Miller 2-9-2026 get configuration - like CORE_MATH_SUPPORT_ERRNO , also sets some compiler flags */
 #ifdef CORE_MATH_SUPPORT_ERRNO
 #include <errno.h>
 #endif
@@ -47,18 +42,6 @@ SOFTWARE.
 #endif
 
 #pragma STDC FENV_ACCESS ON
-/* Peter Miller: code below cannot be compiled with -Ofast as this makes the compiler break some C rules that we need, so make sure of this here */
-/* we also need -msse2 and -mfpmath=sse to actually use the sse instructions for float and double maths */
-#if (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 7)) || defined(__clang__)
- #if !defined(__BORLANDC__)
-  #pragma GCC push_options
-  #pragma GCC optimize ("-O3") /* cannot use Ofast, normally -O3 is OK. Note macro expansion does not work here ! */
- #endif
- // based on  https://jdebp.uk/FGA/predefined-macros-processor.html "__i386__" is set by GCC,Clang,Intel which is good enough as the outer #if limits us to gcc and clang
- #ifdef __i386__
-   #pragma GCC target("sse2,fpmath=sse") /* -msse2 and -mfpmath=sse */
- #endif 
-#endif
 
 typedef union { double f; uint64_t u; } d64u64;
 

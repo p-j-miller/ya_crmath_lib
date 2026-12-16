@@ -12,7 +12,8 @@ Version 1.1
  
   These functions optionally support errno - this can be configured in ya_crmath_config.h (by default they are configured not to use errno)
   
-Execution times (relative to "built in double" function) 1v1b [ so values >1* take longer]. 
+Execution times (relative to "built in double" function) 1v1  [ so values >1* take longer]. 
+=====================================
 Note "no fma" means use of hardware fma instruction was disabled, and it was emulated in software/
 
 Function no fma	-mfma	comments
@@ -38,7 +39,34 @@ derived functions:			error without FMA 	error using FMA		error using UCRT functi
  ya_asin		3.65*	2.95		1.099 ulp  				0.869 ulp				0.960 ulp
  ya_acos 		3.51*	2.83		1.311 ulp  				1.195 ulp				0.932 ulp
  sin/cos		0.54*	0.41		1.7e9 ulp using recurrence below  ("sum" in test program is accurate, this error is near x=2pi where sin(x) is 0 so the size of 1ulp is 2.65-23, the abs error is only  4.6e-14 )
+ 
+                 -------------------------------------------------------------------------------------------------
 
+1v2 timings - with fma enabled (-mfma), gcc 16.2.0
+=================================
+Function 	-mfma	comments
+ cr_sqrt		1.00	(using __builtin_sqrt(x) )
+ cr_sqrt		4.11	(using C implementation in cr_sqrt.c )
+ cr_log			1.16
+ cr_exp			1.20
+ cr_sin			1.40 Note dramatic speedup compared to 1v1, 1v2 is nearly 2.5* faster than 1v1 for cr_sin()
+ cr_cos			1.50 Note dramatic speedup compared to 1v1, 1v2 is nearly 2.2* faster than 1v1 for cr_cos()
+ cr_atan2		1.23
+ cr_power	1.22	power(x,3)
+					1.37	power(x,0.5)
+					1.21	power(x,-0.5)
+				
+ya_xxx functions:
+ ya_log			1.16 
+ ya_exp		1.23
+ ya_sin			1.87
+ ya_cos		1.97
+				
+derived functions:			error using FMA		error using UCRT function
+ ya_tan			1.91   			1.212ulp					1.32 ulp								Note this is also significantly ( 1.27*) faster than 1v1
+ ya_asin		2.84				0.869 ulp					0.960 ulp
+ ya_acos 		2.92				1.195 ulp					0.932 ulp
+ sin/cos		0.22				1.7e9 ulp using recurrence below  ("sum" in test program is accurate, this error is near x=2pi where sin(x) is 0 so the size of 1ulp is 2.65-23, the abs error is only  4.6e-14 )
  
  Numerical Recipes says "If your programs runtime is dominated by evaluating trigonometric functions you are probably doing something wrong"!
  It then offers the following recurrence to step sin/cos by a constant increment d from the previous value x (if initial x=0, sin(0)=0 and cos(0)=1)
@@ -119,7 +147,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #endif	
 
 // functions based on llvm algorithms (actually they are a hybrid of the llvm algorithms and the cr_xxx algorithms above)
-// These are also accurate to 0.500ulp and are faster than the corresponding cr_xxx functions above in the test program with an i3-10100 and winlibs gcc 16.2.0 -m64 -mfma 
+// These are also accurate to 0.500ulp, but at 1v2 are slower  than the corresponding cr_xxx functions above in the test program with an i3-10100 and winlibs gcc 16.2.0 -m64 -mfma 
 // According to "accuracy.pdf", the llvm atan2() and power() functions have an error >0.500 ulp so were not considered for use here
   double ya_sin(double x);
   double ya_cos(double x);
@@ -132,7 +160,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 // according to the paper "accuracy.pdf", the UCRT's tan(x)  is 1.32ulp
 inline static double ya_tan(double x)
 {
- return ya_sin(x)/ya_cos(x); // use ya_sin/cos as they are significantly faster than cr_sin/cos
+ return cr_sin(x)/cr_cos(x); // use cr_sin/cos as (at 1v2) they are significantly faster than ya_sin/cos
 }
 
  // asin(x) = atan2 (x, sqrt ((1.0 + x) * (1.0 - x)))
@@ -162,12 +190,12 @@ inline static double ya_acos(double x)
 }
  
  #ifdef YA_CRMATH_LIB_REPLACE  /* if defined cr_xxx,ll_xxx and ya_xxx routines will replace standard C functions */
-  #if 1 /* use the ya_xxx functions instead of cr_xxx functions , this should give a small speedup while giving exactly the same values */
+  #if 0 /* use the ya_xxx functions instead of cr_xxx functions , at 1v2 and with gcc 16.2.0, these are slower than the cr_xxx functions while giving exactly the same values */
   #define sin(x) ya_sin(x)
   #define cos(x) ya_cos(x)
   #define log(x) ya_log(x)
   #define exp(x) ya_exp(x)
-#else /* use cr_xxx functions, slightly slower, but should give identical results */
+#else /* use cr_xxx functions, faster, but should give identical results */
   #define sin(x) cr_sin(x)	
   #define cos(x) cr_cos(x)
   #define log(x) cr_log(x)  

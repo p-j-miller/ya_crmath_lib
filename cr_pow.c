@@ -53,15 +53,11 @@ SOFTWARE.
 
    This code corresponds to reference [5].       
 */
-/* This file has been edited by Peter Miller 2-9-2026 , changes are marked "Peter Miller"
-   These changes support using -OFast and -m32 (32bit 386 targets)
-   The MIT license still applies.
-*/
 
 #include <stdio.h> // needed in case of rounding-test failure
 #include <stdint.h>
 #include <stdlib.h> // for exit
-#include "ya_crmath_config.h" /* get configuration - like CORE_MATH_SUPPORT_ERRNO */
+#include "ya_crmath_config.h" /* Peter Miller 2-9-2026 - get configuration - like CORE_MATH_SUPPORT_ERRNO , also sets some compiler flags */
 #ifdef CORE_MATH_SUPPORT_ERRNO
 #include <errno.h>
 #endif
@@ -73,20 +69,7 @@ SOFTWARE.
 #define FLAG_T fexcept_t
 #endif
 
-/* Peter Miller: code below cannot be compiled with -Ofast as this makes the compiler break some C rules that we need, so make sure of this here */
-/* we also need -msse2 and -mfpmath=sse to actually use the sse instructions for float and double maths */
-#if (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 7)) || defined(__clang__)
- #if !defined(__BORLANDC__)
-  #pragma GCC push_options
-  #pragma GCC optimize ("-O3") /* cannot use Ofast, normally -O3 is OK. Note macro expansion does not work here ! */
- #endif
- // based on  https://jdebp.uk/FGA/predefined-macros-processor.html "__i386__" is set by GCC,Clang,Intel which is good enough as the outer #if limits us to gcc and clang
- #ifdef __i386__
-   #pragma GCC target("sse2,fpmath=sse") /* -msse2 and -mfpmath=sse */
- #endif 
-#endif
-
-#include "cr_pow.h"
+#include "pow.h"
 
 // Warning: clang also defines __GNUC__
 #if defined(__GNUC__) && !defined(__clang__)
@@ -111,7 +94,7 @@ get_flag (void)
   return _mm_getcsr ();
 #else
   fexcept_t flag;
-  fegetexceptflag (&flag, FE_INEXACT);
+  fegetexceptflag (&flag, FE_INEXACT | FE_UNDERFLOW);
   return flag;
 #endif
 }
@@ -122,7 +105,7 @@ set_flag (FLAG_T flag)
 #if defined(__x86_64__)
   _mm_setcsr (flag);
 #else
-  fesetexceptflag (&flag, FE_INEXACT);
+  fesetexceptflag (&flag, FE_INEXACT | FE_UNDERFLOW);
 #endif
 }
 
@@ -1296,20 +1279,23 @@ exact_pow (double *r, double x, double y, const dint64_t *z,
     int64_t k;
     round_54 (&G, &k, z); /* z is rounded to k*2^G */
 
-    /* Check condition at line 2 from [4]:
+    /* In case exact=0, check condition at line 2 from [4]:
        if |2^G*k-z| >= 2^-116*z, then return false
        This test is not needed if the relative error from
        the 2nd phase is less than 2^-116, since if |2^G*k-z| >= 2^-116*z
        the rounding test from the 2nd phase did succeed.
     */
-    int cnt = __builtin_clzll (k);
-    dint64_t d = { .hi = (uint64_t)k << cnt, .lo = 0, .ex = G + 63 - cnt, .sgn = 1 - z->sgn };
-    add_dint (&d, z, &d); /* exact by Sterbenz theorem */
-    /* multiply d by 2^116 */
-    d.ex += 116;
+    if (!exact) {
+      int cnt = __builtin_clzll (k);
+      dint64_t d = { .hi = (uint64_t)k << cnt, .lo = 0, .ex = G + 63 - cnt,
+                     .sgn = 1 - z->sgn };
+      add_dint (&d, z, &d); /* exact by Sterbenz theorem */
+      /* multiply d by 2^116 */
+      d.ex += 116;
     /* compare in absolute value with z */
-    if (cmp_dint_abs (&d, z) >= 0)
-      return 0;
+      if (cmp_dint_abs (&d, z) >= 0)
+        return 0;
+    }
 
     if (G > g)
       return 0;
@@ -1571,6 +1557,14 @@ double cr_pow (double x, double y) {
     // x = -inf
     case 0xfff0000000000000:
 
+      /* first check y=+/-inf since is_int uses roundeven_finite
+         which might raise spurious invalid for Inf input */
+      if (_y.u == 0x7ff0000000000000ull)
+        return y; // -Inf^Inf = Inf
+
+      if (_y.u == 0xfff0000000000000ull)
+        return +0.0; // -Inf^-Inf = +0
+
       // y is an odd integer
       if (is_int(y) && !is_int(y * 0.5)) {
 
@@ -1757,6 +1751,12 @@ double cr_pow (double x, double y) {
 
   exp_1 (&res_h, &res_l, rh, rl, s); /* 1 <= res_h < 2 */
   /* See Lemma 7 from reference [5] for the error analysis of exp_1(). */
+
+  /* avoid a spurious underflow: if |rh| < 2^-511, then exp(rh+rl) will
+     round to 1 */
+  f64_u _rh = {.f = rh};
+  if (__builtin_expect (((_rh.u >> 52) & 0x7ff) < 0x200, 0))
+    set_flag (flag);
 
   /* The error bounds 2^-63.797 and 2^-57.579 are those from Algorithm
      phase_1 from reference [5]. */

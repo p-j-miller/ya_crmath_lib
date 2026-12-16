@@ -19,6 +19,7 @@
 	Note that this test program only checks the default rounding mode (round to even), the other rounding modes have not been tested.
 	
    This C code was created by Peter Miller 17-9-2026	
+   16/12/2026 Peter Miller - code updated to match llvm 23.1.8
 */
 /*
 This is licensed under the following standard MIT license:
@@ -771,8 +772,8 @@ double ya_sin(double x) {
       double x3 = x * x_sq;
       double r_lo =  multiply_add(x4, c1, c0) * x3;
 
-      // Overall errors <= 2 * ulp(x^3/6) + |x| * 2^-68.
-      double err =  multiply_add(x_sq, 0x1.0p-53, 0x1.0p-68);
+     // Overall errors <= ulp(x^3) + |x| * 2^-68.
+      double err = multiply_add(x_sq, 0x1.0p-52, 0x1.0p-68); // was double err =  multiply_add(x_sq, 0x1.0p-53, 0x1.0p-68); based on lvm 23.1.1 , new values based on 23.1.8 file sin.h  
       double r_lo_u =  multiply_add(x, err, r_lo);
       double r_lo_l =  multiply_add(-x, err, r_lo);
       double r_upper = x + r_lo_u;
@@ -909,8 +910,9 @@ double ya_cos(double x) {
 
       double r_lo =  multiply_add(x4, c1, c0) * x_sq;
 
-      // Overall errors <= ulp(x^2/2) + 2^-69.
-      double err = multiply_add(x_sq, 0x1.0p-53, 0x1.0p-69);
+	  // Overall errors <= 1.0 * ulp(x^2) + 2^-69 for default rounding mode
+      //                <= 2.0 * ulp(x^2) + 2^-69 for directed rounding mode.
+      double err = multiply_add(x_sq, 0x1.0p-51, 0x1.0p-69);	 // was  //double err = multiply_add(x_sq, 0x1.0p-53, 0x1.0p-69); in llvm23.1.1, new values from 23.1.8 file cos.h
       double r_lo_u = r_lo + err;
       double r_lo_l = r_lo - err;
       double r_upper = 1.0 + r_lo_u;
