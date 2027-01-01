@@ -1,0 +1,30 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<BorlandProject>
+	<Transactions>
+    <Transaction>2026/09/17 14:20:11.000.598,=D:\dev-cpp-files\ya_crmath_lib\main.c</Transaction>
+    <Transaction>2026/09/17 14:20:11.000.588,=D:\builder-10-3-progs\Project1PCH1.h</Transaction>
+    <Transaction>2026/09/17 14:20:49.000.819,=D:\dev-cpp-files\hr_timer\hr_timer.c</Transaction>
+    <Transaction>2026/09/17 14:21:35.000.155,=D:\dev-cpp-files\ya_crmath_lib\cr_pow.c</Transaction>
+    <Transaction>2026/09/17 14:21:35.000.141,=D:\dev-cpp-files\ya_crmath_lib\cr_cos.c</Transaction>
+    <Transaction>2026/09/17 14:21:35.000.144,=D:\dev-cpp-files\ya_crmath_lib\cr_exp.c</Transaction>
+    <Transaction>2026/09/17 14:21:35.000.166,=D:\dev-cpp-files\ya_crmath_lib\cr_sqrt.c</Transaction>
+    <Transaction>2026/09/17 14:21:35.000.163,=D:\dev-cpp-files\ya_crmath_lib\cr_sin.c</Transaction>
+    <Transaction>2026/09/17 14:21:35.000.149,=D:\dev-cpp-files\ya_crmath_lib\cr_log.c</Transaction>
+    <Transaction>2026/09/17 14:21:35.000.134,=D:\dev-cpp-files\ya_crmath_lib\cr_atan2.c</Transaction>
+    <Transaction>2026/09/17 14:22:58.000.634,D:\dev-cpp-files\ya_crmath_lib\Builder-test-proj.cbproj=D:\builder-10-3-progs\Project1.cbproj</Transaction>
+    <Transaction>2026/09/17 14:22:58.000.625,D:\dev-cpp-files\ya_crmath_lib\Builder-test-projPCH1.h=D:\builder-10-3-progs\Project1PCH1.h</Transaction>
+    <Transaction>2026/09/17 14:23:02.000.598,D:\dev-cpp-files\ya_crmath_lib\Builder-test-proj.cbproj=D:\dev-cpp-files\ya_crmath_lib\Builder-test-proj.cbproj</Transaction>
+    <Transaction>2026/09/17 14:38:02.000.157,=D:\dev-cpp-files\my_printf\my_printf.c</Transaction>
+    <Transaction>2026/12/27 16:36:13.000.693,=D:\dev-cpp-files\ya_crmath_lib\cr_cosh.c</Transaction>
+    <Transaction>2026/12/27 16:36:13.000.678,=D:\dev-cpp-files\ya_crmath_lib\cr_acos.c</Transaction>
+    <Transaction>2026/12/27 16:36:13.000.684,=D:\dev-cpp-files\ya_crmath_lib\cr_asin.c</Transaction>
+    <Transaction>2026/12/27 16:36:13.000.704,=D:\dev-cpp-files\ya_crmath_lib\cr_sinh.c</Transaction>
+    <Transaction>2026/12/27 16:36:13.000.689,=D:\dev-cpp-files\ya_crmath_lib\cr_atan.c</Transaction>
+    <Transaction>2026/12/27 16:36:13.000.699,=D:\dev-cpp-files\ya_crmath_lib\cr_log10.c</Transaction>
+    <Transaction>2026/12/27 16:36:19.000.226,=D:\dev-cpp-files\ya_crmath_lib\cr_tan.c</Transaction>
+    <Transaction>2026/12/27 16:36:19.000.238,=D:\dev-cpp-files\ya_crmath_lib\ya_exp.c</Transaction>
+    <Transaction>2026/12/27 16:36:19.000.249,=D:\dev-cpp-files\ya_crmath_lib\ya_sin_cos.c</Transaction>
+    <Transaction>2026/12/27 16:36:19.000.233,=D:\dev-cpp-files\ya_crmath_lib\cr_tanh.c</Transaction>
+    <Transaction>2026/12/27 16:36:19.000.242,=D:\dev-cpp-files\ya_crmath_lib\ya_log.c</Transaction>
+  </Transactions>
+</BorlandProject>

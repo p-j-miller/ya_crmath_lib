@@ -5,12 +5,17 @@
 		- adds support for -Ofast and -m32 (32 bit 386 targets) to avoid having to add this to every file
 		- adds 	roundeven_finite(x) so only 1 copy present										
 */
-  
+  #ifndef _ya_crmath_config_h
+   #define _ya_crmath_config_h
  // #define CORE_MATH_SUPPORT_ERRNO /* if defined then support errno in core-maths functions - note cr_sqrt does not support this at present */
 			// also note that supporting errno makes a significant difference to the compiled speed with sqty - so the use of the gcc arg -fmo-math-errno or #pragma GCC optimize ("O3,no-math-errno") is recommended unless errno is really required
-			
-  #define SQRT_FENV_SUPPORT 1 /*  For cr_sqrt() only : 1 means support to handle rounding modes and inexact exception, 0 means only basic rounding [ which is faster] */
-  
+// #define 	CORE_MATH_SUPPORT_INEXACT /* if defined then support inexact flag in the floating point environment - added Peter Miller 31/12/2026 as a lot of operations set inexact flag, but its normally ignored - only used in pow() where it needs quite complex code to support */ 		
+  #define SQRT_FENV_SUPPORT 1 /*  For cr_sqrt() C function only : 1 means support to handle rounding modes and inexact exception, 0 means only basic rounding [ which is faster] */
+ 
+#if   defined(CORE_MATH_SUPPORT_ERRNO) && !defined(CORE_MATH_SUPPORT_INEXACT)
+ #define CORE_MATH_SUPPORT_INEXACT /* CORE_MATH_SUPPORT_ERRNO needs CORE_MATH_SUPPORT_INEXACT */
+#endif
+
   /* Peter Miller: crmaths  code  cannot be compiled with -Ofast as this makes the compiler break some C rules that we need, so make sure of this here */
 /* we also need -msse2 and -mfpmath=sse to actually use the sse instructions for float and double maths */
 #if (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 7)) || defined(__clang__)
@@ -67,5 +72,5 @@ roundeven_finite (double x)
 # endif
   return ix;
 }
-#endif
- 
+#endif /* defined(__has_builtin) */
+#endif /* _ya_crmath_config_h */

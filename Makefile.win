@@ -4,8 +4,8 @@
 CPP      = g++.exe
 CC       = gcc.exe
 WINDRES  = windres.exe
-OBJ      = main.o cr_sqrt.o ../my_printf/my_printf.o cr_atan2.o cr_cos.o cr_exp.o cr_log.o cr_pow.o cr_sin.o ../hr_timer/hr_timer.o ya_exp.o ya_log.o ya_sin_cos.o
-LINKOBJ  = main.o cr_sqrt.o ../my_printf/my_printf.o cr_atan2.o cr_cos.o cr_exp.o cr_log.o cr_pow.o cr_sin.o ../hr_timer/hr_timer.o ya_exp.o ya_log.o ya_sin_cos.o
+OBJ      = main.o cr_sqrt.o ../my_printf/my_printf.o cr_atan2.o cr_cos.o cr_exp.o cr_log.o cr_pow.o cr_sin.o ../hr_timer/hr_timer.o ya_exp.o ya_log.o ya_sin_cos.o cr_acos.o cr_asin.o cr_atan.o cr_cosh.o cr_log10.o cr_sinh.o cr_tanh.o cr_tan.o
+LINKOBJ  = main.o cr_sqrt.o ../my_printf/my_printf.o cr_atan2.o cr_cos.o cr_exp.o cr_log.o cr_pow.o cr_sin.o ../hr_timer/hr_timer.o ya_exp.o ya_log.o ya_sin_cos.o cr_acos.o cr_asin.o cr_atan.o cr_cosh.o cr_log10.o cr_sinh.o cr_tanh.o cr_tan.o
 LIBS     = -L"C:/winlibs/winlibs-x86_64-posix-seh-gcc-16.2.0-mingw-w64ucrt-14.0.0-r1/mingw64/lib" -L"C:/winlibs/winlibs-x86_64-posix-seh-gcc-16.2.0-mingw-w64ucrt-14.0.0-r1/mingw64/x86_64-w64-mingw32/lib" -static-libgcc -lquadmath -m64
 INCS     = -I"C:/winlibs/winlibs-x86_64-posix-seh-gcc-16.2.0-mingw-w64ucrt-14.0.0-r1/mingw64/include" -I"C:/winlibs/winlibs-x86_64-posix-seh-gcc-16.2.0-mingw-w64ucrt-14.0.0-r1/mingw64/x86_64-w64-mingw32/include" -I"C:/winlibs/winlibs-x86_64-posix-seh-gcc-16.2.0-mingw-w64ucrt-14.0.0-r1/mingw64/lib/gcc/x86_64-w64-mingw32/16.2.0/include"
 CXXINCS  = -I"C:/winlibs/winlibs-x86_64-posix-seh-gcc-16.2.0-mingw-w64ucrt-14.0.0-r1/mingw64/include" -I"C:/winlibs/winlibs-x86_64-posix-seh-gcc-16.2.0-mingw-w64ucrt-14.0.0-r1/mingw64/x86_64-w64-mingw32/include" -I"C:/winlibs/winlibs-x86_64-posix-seh-gcc-16.2.0-mingw-w64ucrt-14.0.0-r1/mingw64/lib/gcc/x86_64-w64-mingw32/16.2.0/include"
@@ -62,3 +62,27 @@ ya_log.o: ya_log.c
 
 ya_sin_cos.o: ya_sin_cos.c
 	$(CC) -c ya_sin_cos.c -o ya_sin_cos.o $(CFLAGS)
+
+cr_acos.o: cr_acos.c
+	$(CC) -c cr_acos.c -o cr_acos.o $(CFLAGS)
+
+cr_asin.o: cr_asin.c
+	$(CC) -c cr_asin.c -o cr_asin.o $(CFLAGS)
+
+cr_atan.o: cr_atan.c
+	$(CC) -c cr_atan.c -o cr_atan.o $(CFLAGS)
+
+cr_cosh.o: cr_cosh.c
+	$(CC) -c cr_cosh.c -o cr_cosh.o $(CFLAGS)
+
+cr_log10.o: cr_log10.c
+	$(CC) -c cr_log10.c -o cr_log10.o $(CFLAGS)
+
+cr_sinh.o: cr_sinh.c
+	$(CC) -c cr_sinh.c -o cr_sinh.o $(CFLAGS)
+
+cr_tanh.o: cr_tanh.c
+	$(CC) -c cr_tanh.c -o cr_tanh.o $(CFLAGS)
+
+cr_tan.o: cr_tan.c
+	$(CC) -c cr_tan.c -o cr_tan.o $(CFLAGS)

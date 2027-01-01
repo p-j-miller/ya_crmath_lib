@@ -2,6 +2,7 @@
    Written by Peter Miller, 1/9/2026
    
    1v2 5-10-2026 : Added extra test cases from https://gitlab.inria.fr/core-math/core-math/-/jobs/7944869  for cr_pow() - note 1v1 github release still passes. 
+   2v0 29-12-2026 : added extra test cases for 2v0
  
  The concept for this is https://members.loria.fr/PZimmermann/papers/accuracy.pdf which gives the accuracy of functions in a large number of maths libraries 
  
@@ -980,11 +981,17 @@ int main(int argc, char *argv[])
 #ifdef __BORLANDC__
  printf("Built using C++ Builder %s so long double is the same as double and there are no __float128 functions so errors will not be accurate!\n",TO_STRING(__BORLANDC__));
 #endif
+#ifdef __SSE2__
+ printf("__SSE2__ is defined\n");
+#endif
 #ifdef __AVX2__
  printf("__AVX2__ is defined\n");
 #endif
 #ifdef __FMA__
  printf("__FMA__ is defined\n");
+#endif
+#ifdef __SSE_MATH__
+ printf("__SSE_MATH__ is defined [for gcc x86 is default on -m64, with -m32 needs -mfpmath=sse and -msse or above]\n");
 #endif
 
 #if 0 /* just check ll_exp() */
@@ -1500,6 +1507,131 @@ int main(int argc, char *argv[])
  if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
  errs=0; // ready for next test
 
+ // now test cr_log10(x)
+#undef ref_sqrt_LD 
+#undef ref_sqrt_DBL
+#undef sqrt_under_test 
+#define ref_sqrt_LD(x) __builtin_log10l(x) /* function thats taken to be "exact" - either sqrtl(x) or __builtin_sqrtl(x) - must take a long double argument (x) and return a long double */
+#define ref_sqrt_DBL(x) __builtin_log10(x) /* function thats taken to be "exact" - either sqrt(x) or __builtin_sqrt(x) - must take a ldouble argument (x) and return a double - only used for NAM,INF */
+#define sqrt_under_test(x) cr_log10(x) /* function under test - normally here that is cr_sqrt(x), but can also test library sqrt - must take a double argument (x) and return a double */ 
+ printf("\nTesting %s vs %s : \n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)));
+ /* do timing */
+ ysum=0;
+ start_t= read_HR_Timer();
+ for(x=1.0/10091.0;x<65536.5;x+=1.0/10091.0) // 1009, 10091 & 100907 are prime. Log(0) is -inf
+ 	{ysum+=ref_sqrt_DBL(x);
+	}
+ end_t= read_HR_Timer();
+ time_ref=end_t-start_t;
+ printf("Reference (%s) took %g secs [end sum=%g]\n",TO_STRING(ref_sqrt_DBL(x)),time_ref,ysum);
+ ysum=0;
+ start_t= read_HR_Timer();
+ for(x=1.0/10091.0;x<65536.5;x+=1.0/10091.0)
+ 	{ysum+=sqrt_under_test(x);
+	}
+ end_t= read_HR_Timer();
+ time_cr=end_t-start_t;
+ printf("cr_xxx (%s) took %g secs [end sum=%g]\n",TO_STRING(sqrt_under_test(x)),time_cr,ysum); 
+ printf("Ratio of time_cr to time_ref=%g\n",time_cr/time_ref);
+
+ errs=0;
+ // first check is just used to initialise variables to sensible values, actual value of x used is not critical, but it must be a valid argument for the function under test 
+ x=0x1.fffffffffffffp-1;
+
+ y=ref_sqrt_LD((long double)x);
+ y_cr=sqrt_under_test(x);
+ e=fabsl((long double)y_cr-y); // error
+ me=e;// use this value as "baseline" for wider test below
+ me_x=x;
+ me_y=y;
+ rel_e=fabsl(e/y);// rel error [ relative to correct result]
+ m_rel_e=rel_e;
+ m_rel_e_x=x;
+ m_rel_e_y=y;
+ m_rel_a=e;	
+ rel_e=fabsl(me/y);
+ printf("Checking values in special_vals[]...\n");
+ for(int i=0;i<nos_elements_in(special_vals);++i)
+	{
+	 x=special_vals[i];
+	 yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 y=ref_sqrt_LD((long double)x);
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 
+			 m_rel_a=e;		  	
+	 	  	}
+	 	}	 	
+	
+	}
+ printf("searching for larger errors...\n");	
+ /* now check a range of values 1009 is prime */
+ for(x=0;x<65536.5;x+=1.0/1009.0)
+ 	{yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 y=ref_sqrt_LD((long double)x);
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 
+			 m_rel_a=e;		  	
+	 	  	}
+	 	}
+ 	}
+ rel_e=fabsl(me/me_y);
+ printf("%s vs %s max abs difference found was %g (=%.3f bits) at %.20g\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),(double)me,(double)(-log2l(rel_e)),me_x);
+ printf(" max relative error found was %g (=%.3f bits) at %.20g\n",(double)m_rel_e,(double)(-log2l(m_rel_e)),m_rel_e_x); 
+ printf(" So accuracy of approximation is %.3f bits\n",exp2((double)DBL_MANT_DIG-(double)(-log2l(m_rel_e))));
+ // calculate ulp according to "accuracy" paper
+ nexty=nextafter(m_rel_e_y,DBL_MAX);// next floating point number up
+ printf("\n1ulp at x=%.20g, y=%.20g is %g\n",m_rel_e_x,m_rel_e_y,nexty-m_rel_e_y);
+ ulp_err=(double)(m_rel_a/(long double)(nexty-m_rel_e_y ));
+ printf("So accuracy of approximation %s vs %s is %.3f ulp\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),ulp_err);
+ if(ulp_err>0.5) 
+ 	{errs_ulp++ ;
+ 	 printf("**** Warning error >0.5ulp for %s ****\n",TO_STRING(sqrt_under_test(x)));
+ 	}
+ if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
+ errs=0; // ready for next test
+
 
  // Now test cr_exp(x) 
 #undef ref_sqrt_LD 
@@ -1579,7 +1711,7 @@ int main(int argc, char *argv[])
 	}
  printf("searching for larger errors...\n");	
  /* now check a range of values 1009 is prime */
- for(x=0;x<65536.5;x+=1.0/1009.0)
+ for(x=-65536.5;x<65536.5;x+=1.0/1009.0)
  	{yr=ref_sqrt_DBL(x);
 	 y_cr=sqrt_under_test(x);
 	 if(isnan(yr) || isinf(yr))
@@ -1715,7 +1847,7 @@ int main(int argc, char *argv[])
 	}
  printf("searching for larger errors...\n");	
  /* now check a range of values 1009 is prime */
- for(x=0;x<65536.5;x+=1.0/1009.0)
+ for(x=-65536.5;x<65536.5;x+=1.0/1009.0)
  	{yr=ref_sqrt_DBL(x);
 	 y_cr=sqrt_under_test(x);
 	 if(isnan(yr) || isinf(yr))
@@ -2383,6 +2515,81 @@ int main(int argc, char *argv[])
  m_rel_e_y=y;
  m_rel_a=e;	
  rel_e=fabsl(me/y);
+#if 1 
+	/* PMi 1/1/2027 added special cases from C99 appendix F section F.9.1.4 */
+ const double atan2_special_vals_x[]={
+ 	0.0,-0.0,
+ 	0.0,-0.0,
+ 	0.0,-0.0,
+ 	0.0,-0.0,
+ 	-.55,-0.55,
+ 	0.55,0.55,
+ 	0.55,-0.55,
+ 	0.55,-0.55,
+ 	INFINITY,-INFINITY,
+ 	INFINITY,-INFINITY,
+ 	INFINITY,-INFINITY
+ 
+	};
+ const double atan2_special_vals_pow[]={
+ 	-0.0,-0.0,
+ 	0,0,
+	-0.55,-0.55,
+	0.55,0.55,
+	0.0,-0.0,
+	0.0,-0.0,
+	-INFINITY,-INFINITY,
+	INFINITY,INFINITY,
+	0.55,0.55,
+	-INFINITY,-INFINITY,
+	INFINITY,INFINITY 
+	};
+ printf("Checking values in atan2 pairs of special values...\n"); 
+ if(nos_elements_in(atan2_special_vals_x) != nos_elements_in(atan2_special_vals_pow))
+ 	{printf("Error in setup - sizes of atan2_special_vals_x [%d] & atan2_special_vals_pow [%d] are different!\n",(int)nos_elements_in(atan2_special_vals_x),(int)nos_elements_in(atan2_special_vals_pow));
+ 	 exit(1);
+ 	}
+ for(int i=0;i<nos_elements_in(atan2_special_vals_x);++i)
+	{
+	 x=atan2_special_vals_x[i];
+	 double power_req=atan2_special_vals_pow[i];
+	 yr=atan2(x,power_req);
+	 y_cr=cr_atan2(x,power_req);
+	 y=atan2l((long double)x,(long double)power_req);
+	 // my_printf("  Checking power(%.20g,%.20g): cr_pow() returns %.20g pow() returns %.20g, powl() returns %.20Lg which as a double=%.20g\n",x,power_req,y_cr,yr,y,(double)y);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("  Error: %s(%.20g,%.20g) returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),x,power_req,y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 else if(y_cr!=(double)y)
+	 	{my_printf("  Error Checking atan2(%.20g,%.20g): cr_atan() returns %.20g atan() returns %.20g, atan2l() returns %.20Lg which as a double=%.20g\n",x,power_req,y_cr,yr,y,(double)y);
+	 	 ++errs;
+	 	}
+
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 
+			 m_rel_a=e;		  	
+	 	  	}
+	 	}	 	
+	
+	}
+#endif	 
  printf("Checking values in special_vals[]...\n");
  for(int i=0;i<nos_elements_in(special_vals);++i)
 	{
@@ -2466,19 +2673,302 @@ int main(int argc, char *argv[])
  if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
  errs=0; // ready for next test
  
- // check pow(x,y) for x^3
+// check atan(y/x) - note that ysum will be different to atan2(y,x) as atan2 uses both x & y to determine the quadrant of the return value (giving a range of -pi->+pi), while atan() returns a range -pi/2 -> pi/2  
 #undef ref_sqrt_LD 
 #undef ref_sqrt_DBL
 #undef sqrt_under_test
-#define ref_sqrt_LD(x) ((long double)x*(long double)x*(long double)x) /* __builtin_powl(x,3) function thats taken to be "exact" - either sqrtl(x) or __builtin_sqrtl(x) - must take a long double argument (x) and return a long double */
-#define ref_sqrt_DBL(x) __builtin_pow(x,3) /* function thats taken to be "exact" - either sqrt(x) or __builtin_sqrt(x) - must take a ldouble argument (x) and return a double - only used for NAM,INF */
-#define sqrt_under_test(x) cr_pow(x,3) /* function under test - normally here that is cr_sqrt(x), but can also test library sqrt - must take a double argument (x) and return a double */ 
+// in the line below __builtin_sin(x) & cos as arguments are correct as we want to compare atan2() with identical argument - note we hardcode sin,cos into "baseline timing
+#define ref_sqrt_LD(x) __builtin_atanl((long double)((double)(__builtin_sin(x)/__builtin_cos(x)))) /* function thats taken to be "exact" - either sqrtl(x) or __builtin_sqrtl(x) - must take a long double argument (x) and return a long double */
+#define ref_sqrt_DBL(x) __builtin_atan(__builtin_sin(x)/__builtin_cos(x)) /* function thats taken to be "exact" - either sqrt(x) or __builtin_sqrt(x) - must take a ldouble argument (x) and return a double - only used for NAM,INF */
+#define sqrt_under_test(x) cr_atan(__builtin_sin(x)/__builtin_cos(x)) /* function under test - normally here that is cr_sqrt(x), but can also test library sqrt - must take a double argument (x) and return a double */ 
+
+ printf("\nTesting %s vs %s : \n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)));
+ /* do timing */
+ // 1st we do "baseline" as sin,cos take a finite amount of time
+{double x,ysum;// try and get more consistent timing 
+ ysum=0;
+ start_t= read_HR_Timer();
+ //for(x=0;x<65536.5;x+=1.0/10091.0) // 1009, 10091 & 100907 are prime
+ for(x=0;x<65.5365;x+=1.0/1062599.0)
+ 	{ysum+=__builtin_sin(x)/__builtin_cos(x);// baseline needs to include division
+	}
+ end_t= read_HR_Timer(); 
+ baseline_time=end_t-start_t;
+ printf("Baseline (sin(x)/cos(x) took %g secs [end sum=%g]\n",baseline_time,ysum);
+ ysum=0;
+ start_t= read_HR_Timer();
+ //for(x=0;x<65536.5;x+=1.0/10091.0) // 1009, 10091 & 100907 are prime
+ for(x=0;x<65.5365;x+=1.0/1062599.0)
+ 	{ysum+=ref_sqrt_DBL(x);
+	}
+ end_t= read_HR_Timer();
+ time_ref=(end_t-start_t)-baseline_time;
+ printf("Reference (%s) took %g secs [end sum=%g]\n",TO_STRING(ref_sqrt_DBL(x)),time_ref,ysum);
+ ysum=0;
+ start_t= read_HR_Timer();
+ //for(x=0;x<65536.5;x+=1.0/10091.0)
+ for(x=0;x<65.5365;x+=1.0/1062599.0) 
+ 	{ysum+=sqrt_under_test(x);
+	}
+ end_t= read_HR_Timer();
+ time_cr=(end_t-start_t)-baseline_time;
+ printf("cr_xxx (%s) took %g secs [end sum=%g]\n",TO_STRING(sqrt_under_test(x)),time_cr,ysum); 
+ printf("Ratio of time_cr to time_ref=%g\n",time_cr/time_ref);
+}
+ errs=0;
+ // first check is just used to initialise variables to sensible values, actual value of x used is not critical, but it must be a valid argument for the function under test  
+ x=0x1.fffffffffffffp-1;
+ y=ref_sqrt_LD((long double)x);
+ y_cr=sqrt_under_test(x);
+ e=fabsl((long double)y_cr-y); // error
+ me=e;// use this value as "baseline" for wider test below
+ me_x=x;
+ me_y=y;
+ rel_e=fabsl(e/y);// rel error [ relative to correct result]
+ m_rel_e=rel_e;
+ m_rel_e_x=x;
+ m_rel_e_y=y;
+ m_rel_a=e;	
+ rel_e=fabsl(me/y);
+ printf("Checking values in special_vals[]...\n");
+ for(int i=0;i<nos_elements_in(special_vals);++i)
+	{
+	 x=special_vals[i];
+	 yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 if(x>1000.0 || x<-1000.0) continue; // x is in radians so large values are "silly"
+	 y=ref_sqrt_LD((long double)x);
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 
+			 m_rel_a=e;		  	
+	 	  	}
+	 	}	 	
+	
+	}
+ printf("searching for larger errors...\n");	
+ /* now check a range of values 1062599 is prime 65.5365 is a little above 20*PI */
+ for(x=0;x<65.5365;x+=1.0/1062599.0)
+ 	{yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 y=ref_sqrt_LD((long double)x);
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 
+			 m_rel_a=e;		  	
+	 	  	}
+	 	}
+ 	}
+ rel_e=fabsl(me/me_y);
+ printf("%s vs %s max abs difference found was %g (=%.3f bits) at %.20g\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),(double)me,(double)(-log2l(rel_e)),me_x);
+ printf(" max relative error found was %g (=%.3f bits) at %.20g\n",(double)m_rel_e,(double)(-log2l(m_rel_e)),m_rel_e_x); 
+ printf(" So accuracy of approximation is %.3f bits\n",exp2((double)DBL_MANT_DIG-(double)(-log2l(m_rel_e))));
+ // calculate ulp according to "accuracy" paper
+ nexty=nextafter(m_rel_e_y,DBL_MAX);// next floating point number up
+ printf("\n1ulp at x=%.20g, y=%.20g is %g\n",m_rel_e_x,m_rel_e_y,nexty-m_rel_e_y);
+ ulp_err=(double)(m_rel_a/(long double)(nexty-m_rel_e_y ));
+ printf("So accuracy of approximation %s vs %s is %.3f ulp\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),ulp_err);
+ if(ulp_err>0.5) 
+ 	{errs_ulp++ ;
+ 	 printf("**** Warning error >0.5ulp for %s ****\n",TO_STRING(sqrt_under_test(x)));
+ 	}
+ if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
+ errs=0; // ready for next test 
+ 
+ 
+// check atan(y/x) - calculated using atan2(y/x,1) this is a little slower than cr_atan() ~ 11% slower with Intel i3-10100 & Winlibs gcc 16.2.0 
+// - note that ysum will be different to atan2(y,x) as atan2 uses both x & y to determine the quadrant of the return value (giving a range of -pi->+pi), while atan() returns a range -pi/2 -> pi/2    
+// - this test should however match the one above using cr_atan()
+#undef ref_sqrt_LD 
+#undef ref_sqrt_DBL
+#undef sqrt_under_test
+// in the line below __builtin_sin(x) & cos as arguments are correct as we want to compare atan2() with identical argument - note we hardcode sin,cos into "baseline timing
+#define ref_sqrt_LD(x) __builtin_atanl((long double)((double)(__builtin_sin(x)/__builtin_cos(x)))) /* function thats taken to be "exact" - either sqrtl(x) or __builtin_sqrtl(x) - must take a long double argument (x) and return a long double */
+#define ref_sqrt_DBL(x) __builtin_atan(__builtin_sin(x)/__builtin_cos(x)) /* function thats taken to be "exact" - either sqrt(x) or __builtin_sqrt(x) - must take a ldouble argument (x) and return a double - only used for NAM,INF */
+#define sqrt_under_test(x) cr_atan2(__builtin_sin(x)/__builtin_cos(x),(double)1.0) /* function under test - normally here that is cr_sqrt(x), but can also test library sqrt - must take a double argument (x) and return a double */ 
+
+ printf("\nTesting %s vs %s : \n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)));
+ /* do timing */
+ // 1st we do "baseline" as sin,cos take a finite amount of time
+{double x,ysum;// try and get more consistent timing - this helps a lot
+ ysum=0;
+ start_t= read_HR_Timer();
+ //for(x=0;x<65536.5;x+=1.0/10091.0) // 1009, 10091 & 100907 are prime
+ for(x=0;x<65.5365;x+=1.0/1062599.0)
+ 	{ysum+=__builtin_sin(x)/__builtin_cos(x);// baseline needs to include division - this is compiled as a call to "sincos" and a divide, see https://gcc.godbolt.org/#g:!((g:!((g:!((h:codeEditor,i:(filename:'1',fontScale:14,fontUsePx:'0',j:1,lang:___c,selection:(endColumn:2,endLineNumber:8,positionColumn:2,positionLineNumber:8,selectionStartColumn:2,selectionStartLineNumber:8,startColumn:2,startLineNumber:8),source:'/*+Type+your+code+here,+or+load+an+example.+*/%0A%23include+%3Cmath.h%3E%0Adouble+square(double+x)+%7Bdouble+ysum%3D0%3B%0A+for(x%3D0%3Bx%3C65.5365%3Bx%2B%3D1.0/1062599.0)%0A+%09%7Bysum%2B%3D__builtin_sin(x)/__builtin_cos(x)%3B//+baseline+needs+to+include+division%0A%09%7D%0A+//return+ysum%3B%0A+return+__builtin_atan2(__builtin_sin(ysum)/__builtin_cos(ysum),1.0)%3B+%0A//return+__builtin_atan(__builtin_sin(ysum)/__builtin_cos(ysum))%3B+%0A%7D%0A'),l:'5',n:'0',o:'C+source+%231',t:'0')),k:46.36465324384788,l:'4',m:100,n:'0',o:'',s:0,t:'0'),(g:!((h:compiler,i:(compiler:cg162,filters:(b:'0',binary:'1',binaryObject:'1',commentOnly:'0',debugCalls:'1',demangle:'0',directives:'0',execute:'1',intel:'0',libraryCode:'0',trim:'1',verboseDemangling:'0'),flagsViewOpen:'1',fontScale:14,fontUsePx:'0',j:1,lang:___c,libs:!(),options:'-m64+-msse4.2+-mfpmath%3Dsse+-mavx2+-mfma+-O3+-fno-math-errno',overrides:!(),selection:(endColumn:1,endLineNumber:1,positionColumn:1,positionLineNumber:1,selectionStartColumn:1,selectionStartLineNumber:1,startColumn:1,startLineNumber:1),source:1),l:'5',n:'0',o:'+x86-64+gcc+16.2+(Editor+%231)',t:'0')),k:24.04659013405625,l:'4',m:100,n:'0',o:'',s:0,t:'0'),(g:!((h:compiler,i:(compiler:cmingw64_ucrt_gcc_1620,filters:(b:'0',binary:'1',binaryObject:'1',commentOnly:'0',debugCalls:'1',demangle:'0',directives:'0',execute:'1',intel:'0',libraryCode:'0',trim:'0',verboseDemangling:'0'),flagsViewOpen:'1',fontScale:14,fontUsePx:'0',j:2,lang:___c,libs:!(),options:'-m64+-msse4.2+-mfpmath%3Dsse+-mavx2+-mfma+-O3+-fno-math-errno',overrides:!(),selection:(endColumn:1,endLineNumber:1,positionColumn:1,positionLineNumber:1,selectionStartColumn:1,selectionStartLineNumber:1,startColumn:1,startLineNumber:1),source:1),l:'5',n:'0',o:'+MinGW+gcc+16.2.0+(Editor+%231)',t:'0')),k:29.588756622095882,l:'4',n:'0',o:'',s:0,t:'0')),l:'2',n:'0',o:'',t:'0')),version:4
+	}
+ end_t= read_HR_Timer(); 
+ baseline_time=end_t-start_t;
+ printf("Baseline (sin(x)/cos(x) took %g secs [end sum=%g]\n",baseline_time,ysum);
+ ysum=0;
+ start_t= read_HR_Timer();
+ //for(x=0;x<65536.5;x+=1.0/10091.0) // 1009, 10091 & 100907 are prime
+ for(x=0;x<65.5365;x+=1.0/1062599.0)
+ 	{ysum+=ref_sqrt_DBL(x);
+	}
+ end_t= read_HR_Timer();
+ time_ref=(end_t-start_t)-baseline_time;
+ printf("Reference (%s) took %g secs [end sum=%g]\n",TO_STRING(ref_sqrt_DBL(x)),time_ref,ysum);
+ ysum=0;
+ start_t= read_HR_Timer();
+ //for(x=0;x<65536.5;x+=1.0/10091.0)
+ for(x=0;x<65.5365;x+=1.0/1062599.0) 
+ 	{ysum+=sqrt_under_test(x);
+	}
+ end_t= read_HR_Timer();
+ time_cr=(end_t-start_t)-baseline_time;
+ printf("cr_xxx (%s) took %g secs [end sum=%g]\n",TO_STRING(sqrt_under_test(x)),time_cr,ysum); 
+ printf("Ratio of time_cr to time_ref=%g\n",time_cr/time_ref);
+}
+ errs=0;
+ // first check is just used to initialise variables to sensible values, actual value of x used is not critical, but it must be a valid argument for the function under test  
+ x=0x1.fffffffffffffp-1;
+ y=ref_sqrt_LD((long double)x);
+ y_cr=sqrt_under_test(x);
+ e=fabsl((long double)y_cr-y); // error
+ me=e;// use this value as "baseline" for wider test below
+ me_x=x;
+ me_y=y;
+ rel_e=fabsl(e/y);// rel error [ relative to correct result]
+ m_rel_e=rel_e;
+ m_rel_e_x=x;
+ m_rel_e_y=y;
+ m_rel_a=e;	
+ rel_e=fabsl(me/y);
+ printf("Checking values in special_vals[]...\n");
+ for(int i=0;i<nos_elements_in(special_vals);++i)
+	{
+	 x=special_vals[i];
+	 yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 if(x>1000.0 || x<-1000.0) continue; // x is in radians so large values are "silly"
+	 y=ref_sqrt_LD((long double)x);
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 
+			 m_rel_a=e;		  	
+	 	  	}
+	 	}	 	
+	
+	}
+ printf("searching for larger errors...\n");	
+ /* now check a range of values 1062599 is prime 65.5365 is a little above 20*PI */
+ for(x=0;x<65.5365;x+=1.0/1062599.0)
+ 	{yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 y=ref_sqrt_LD((long double)x);
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 
+			 m_rel_a=e;		  	
+	 	  	}
+	 	}
+ 	}
+ rel_e=fabsl(me/me_y);
+ printf("%s vs %s max abs difference found was %g (=%.3f bits) at %.20g\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),(double)me,(double)(-log2l(rel_e)),me_x);
+ printf(" max relative error found was %g (=%.3f bits) at %.20g\n",(double)m_rel_e,(double)(-log2l(m_rel_e)),m_rel_e_x); 
+ printf(" So accuracy of approximation is %.3f bits\n",exp2((double)DBL_MANT_DIG-(double)(-log2l(m_rel_e))));
+ // calculate ulp according to "accuracy" paper
+ nexty=nextafter(m_rel_e_y,DBL_MAX);// next floating point number up
+ printf("\n1ulp at x=%.20g, y=%.20g is %g\n",m_rel_e_x,m_rel_e_y,nexty-m_rel_e_y);
+ ulp_err=(double)(m_rel_a/(long double)(nexty-m_rel_e_y ));
+ printf("So accuracy of approximation %s vs %s is %.3f ulp\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),ulp_err);
+ if(ulp_err>0.5) 
+ 	{errs_ulp++ ;
+ 	 printf("**** Warning error >0.5ulp for %s ****\n",TO_STRING(sqrt_under_test(x)));
+ 	}
+ if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
+ errs=0; // ready for next test 
+ 
+ // Now test cr_cosh(x) 
+#undef ref_sqrt_LD 
+#undef ref_sqrt_DBL
+#undef sqrt_under_test 
+#define ref_sqrt_LD(x) __builtin_coshl(x) /* function thats taken to be "exact" - either sqrtl(x) or __builtin_sqrtl(x) - must take a long double argument (x) and return a long double */
+#define ref_sqrt_DBL(x) __builtin_cosh(x) /* function thats taken to be "exact" - either sqrt(x) or __builtin_sqrt(x) - must take a ldouble argument (x) and return a double - only used for NAM,INF */
+#define sqrt_under_test(x) cr_cosh(x) /* function under test - normally here that is cr_sqrt(x), but can also test library sqrt - must take a double argument (x) and return a double */ 
 
  printf("\nTesting %s vs %s : \n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)));
  /* do timing */
  ysum=0;
  start_t= read_HR_Timer();
- for(x=0;x<65536.5;x+=1.0/10091.0) // 1009, 10091 & 100907 are prime
+ for(x=0;x<655.365;x+=1.0/1062599) // 1009, 10091 & 100907, 1062599 are prime. - note exp(700)=1e+304 which is close to the max double 
  	{ysum+=ref_sqrt_DBL(x);
 	}
  end_t= read_HR_Timer();
@@ -2486,14 +2976,428 @@ int main(int argc, char *argv[])
  printf("Reference (%s) took %g secs [end sum=%g]\n",TO_STRING(ref_sqrt_DBL(x)),time_ref,ysum);
  ysum=0;
  start_t= read_HR_Timer();
- for(x=0;x<65536.5;x+=1.0/10091.0)
+ for(x=0;x<655.365;x+=1.0/1062599)
  	{ysum+=sqrt_under_test(x);
 	}
  end_t= read_HR_Timer();
  time_cr=end_t-start_t;
  printf("cr_xxx (%s) took %g secs [end sum=%g]\n",TO_STRING(sqrt_under_test(x)),time_cr,ysum); 
  printf("Ratio of time_cr to time_ref=%g\n",time_cr/time_ref);
+ errs=0;
+ // first check is just used to initialise variables to sensible values, actual value of x used is not critical, but it must be a valid argument for the function under test  
+ x=0x1.fffffffffffffp-1;
+ y=ref_sqrt_LD((long double)x);
+ y_cr=sqrt_under_test(x);
+ e=fabsl((long double)y_cr-y); // error
+ me=e;// use this value as "baseline" for wider test below
+ me_x=x;
+ me_y=y;
+ rel_e=fabsl(e/y);// rel error [ relative to correct result]
+ m_rel_e=rel_e;
+ m_rel_e_x=x;
+ m_rel_e_y=y;
+ m_rel_a=e;	
+ rel_e=fabsl(me/y);
+ printf("Checking values in special_vals[]...\n");
+ for(int i=0;i<nos_elements_in(special_vals);++i)
+	{
+	 x=special_vals[i];
+	 yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+#if 1	 
+	 if(!(isnan(y_cr)==isnan(yr) && isinf(y_cr)==isinf(yr)))
+	 	{
+	 	 ++errs;
+	 	 printf("Error at x=%.20g: %s returns %.20g but should be (from %s) %.20g\n",x,TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 	}
+	 if(isnan(yr) || isinf(yr))
+	 	{
+	 	 continue;// - cannot check abs error of special values
+	 	}	 	
+#else
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error at x=%.20g: %s returns %g but should be (from %s) %g\n",x,TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+#endif	 	
+	 y=ref_sqrt_LD((long double)x);
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y;
+			 m_rel_a=e;	 	  	
+	 	  	}
+	 	}	 	
+	
+	}
+ printf("searching for larger errors...\n");	
+ /* now check a range of values 1009 is prime */
+ for(x=-65536.5;x<65536.5;x+=1.0/1009.0)
+ 	{yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 y=ref_sqrt_LD((long double)x);
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 
+			 m_rel_a=e;		  	
+	 	  	}
+	 	}
+ 	}
+ rel_e=fabsl(me/me_y);
+ printf("%s vs %s max abs difference found was %g (=%.3f bits) at %.20g\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),(double)me,(double)(-log2l(rel_e)),me_x);
+ printf(" max relative error found was %g (=%.3f bits) at %.20g\n",(double)m_rel_e,(double)(-log2l(m_rel_e)),m_rel_e_x); 
+ printf(" So accuracy of approximation is %.3f bits\n",exp2((double)DBL_MANT_DIG-(double)(-log2l(m_rel_e))));
+ // calculate ulp according to "accuracy" paper
+ nexty=nextafter(m_rel_e_y,DBL_MAX);// next floating point number up
+ printf("\n1ulp at x=%.20g, y=%.20g is %g\n",m_rel_e_x,m_rel_e_y,nexty-m_rel_e_y);
+ ulp_err=(double)(m_rel_a/(long double)(nexty-m_rel_e_y ));
+ printf("So accuracy of approximation %s vs %s is %.3f ulp\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),ulp_err);
+ if(ulp_err>0.5) 
+ 	{errs_ulp++ ;
+ 	 printf("**** Warning error >0.5ulp for %s ****\n",TO_STRING(sqrt_under_test(x)));
+ 	}
+ if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
+ errs=0; // ready for next test
 
+
+ // Now test cr_sinh(x) 
+#undef ref_sqrt_LD 
+#undef ref_sqrt_DBL
+#undef sqrt_under_test 
+#define ref_sqrt_LD(x) __builtin_sinhl(x) /* function thats taken to be "exact" - either sqrtl(x) or __builtin_sqrtl(x) - must take a long double argument (x) and return a long double */
+#define ref_sqrt_DBL(x) __builtin_sinh(x) /* function thats taken to be "exact" - either sqrt(x) or __builtin_sqrt(x) - must take a ldouble argument (x) and return a double - only used for NAM,INF */
+#define sqrt_under_test(x) cr_sinh(x) /* function under test - normally here that is cr_sqrt(x), but can also test library sqrt - must take a double argument (x) and return a double */ 
+
+ printf("\nTesting %s vs %s : \n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)));
+ /* do timing */
+ ysum=0;
+ start_t= read_HR_Timer();
+ for(x=0;x<655.365;x+=1.0/1062599) // 1009, 10091 & 100907, 1062599 are prime. - note exp(700)=1e+304 which is close to the max double 
+ 	{ysum+=ref_sqrt_DBL(x);
+	}
+ end_t= read_HR_Timer();
+ time_ref=end_t-start_t;
+ printf("Reference (%s) took %g secs [end sum=%g]\n",TO_STRING(ref_sqrt_DBL(x)),time_ref,ysum);
+ ysum=0;
+ start_t= read_HR_Timer();
+ for(x=0;x<655.365;x+=1.0/1062599)
+ 	{ysum+=sqrt_under_test(x);
+	}
+ end_t= read_HR_Timer();
+ time_cr=end_t-start_t;
+ printf("cr_xxx (%s) took %g secs [end sum=%g]\n",TO_STRING(sqrt_under_test(x)),time_cr,ysum); 
+ printf("Ratio of time_cr to time_ref=%g\n",time_cr/time_ref);
+ errs=0;
+ // first check is just used to initialise variables to sensible values, actual value of x used is not critical, but it must be a valid argument for the function under test  
+ x=0x1.fffffffffffffp-1;
+ y=ref_sqrt_LD((long double)x);
+ y_cr=sqrt_under_test(x);
+ e=fabsl((long double)y_cr-y); // error
+ me=e;// use this value as "baseline" for wider test below
+ me_x=x;
+ me_y=y;
+ rel_e=fabsl(e/y);// rel error [ relative to correct result]
+ m_rel_e=rel_e;
+ m_rel_e_x=x;
+ m_rel_e_y=y;
+ m_rel_a=e;	
+ rel_e=fabsl(me/y);
+ printf("Checking values in special_vals[]...\n");
+ for(int i=0;i<nos_elements_in(special_vals);++i)
+	{
+	 x=special_vals[i];
+	 yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+#if 1	 
+	 if(!(isnan(y_cr)==isnan(yr) && isinf(y_cr)==isinf(yr)))
+	 	{
+	 	 ++errs;
+	 	 printf("Error at x=%.20g: %s returns %.20g but should be (from %s) %.20g\n",x,TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 	}
+	 if(isnan(yr) || isinf(yr))
+	 	{
+	 	 continue;// - cannot check abs error of special values
+	 	}	 	
+#else
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error at x=%.20g: %s returns %g but should be (from %s) %g\n",x,TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+#endif	 	
+	 y=ref_sqrt_LD((long double)x);
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y;
+			 m_rel_a=e;	 	  	
+	 	  	}
+	 	}	 	
+	
+	}
+ printf("searching for larger errors...\n");	
+ /* now check a range of values 1009 is prime */
+ for(x=-65536.5;x<65536.5;x+=1.0/1009.0)
+ 	{yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 y=ref_sqrt_LD((long double)x);
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 
+			 m_rel_a=e;		  	
+	 	  	}
+	 	}
+ 	}
+ rel_e=fabsl(me/me_y);
+ printf("%s vs %s max abs difference found was %g (=%.3f bits) at %.20g\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),(double)me,(double)(-log2l(rel_e)),me_x);
+ printf(" max relative error found was %g (=%.3f bits) at %.20g\n",(double)m_rel_e,(double)(-log2l(m_rel_e)),m_rel_e_x); 
+ printf(" So accuracy of approximation is %.3f bits\n",exp2((double)DBL_MANT_DIG-(double)(-log2l(m_rel_e))));
+ // calculate ulp according to "accuracy" paper
+ nexty=nextafter(m_rel_e_y,DBL_MAX);// next floating point number up
+ printf("\n1ulp at x=%.20g, y=%.20g is %g\n",m_rel_e_x,m_rel_e_y,nexty-m_rel_e_y);
+ ulp_err=(double)(m_rel_a/(long double)(nexty-m_rel_e_y ));
+ printf("So accuracy of approximation %s vs %s is %.3f ulp\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),ulp_err);
+ if(ulp_err>0.5) 
+ 	{errs_ulp++ ;
+ 	 printf("**** Warning error >0.5ulp for %s ****\n",TO_STRING(sqrt_under_test(x)));
+ 	}
+ if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
+ errs=0; // ready for next test
+
+
+ // Now test cr_tanh(x) 
+#undef ref_sqrt_LD 
+#undef ref_sqrt_DBL
+#undef sqrt_under_test 
+#define ref_sqrt_LD(x) __builtin_tanhl(x) /* function thats taken to be "exact" - either sqrtl(x) or __builtin_sqrtl(x) - must take a long double argument (x) and return a long double */
+#define ref_sqrt_DBL(x) __builtin_tanh(x) /* function thats taken to be "exact" - either sqrt(x) or __builtin_sqrt(x) - must take a ldouble argument (x) and return a double - only used for NAM,INF */
+#define sqrt_under_test(x) cr_tanh(x) /* function under test - normally here that is cr_sqrt(x), but can also test library sqrt - must take a double argument (x) and return a double */ 
+
+ printf("\nTesting %s vs %s : \n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)));
+ /* do timing */
+ ysum=0;
+ start_t= read_HR_Timer();
+ for(x=0;x<655.365;x+=1.0/1062599) // 1009, 10091 & 100907, 1062599 are prime. - note exp(700)=1e+304 which is close to the max double 
+ 	{ysum+=ref_sqrt_DBL(x);
+	}
+ end_t= read_HR_Timer();
+ time_ref=end_t-start_t;
+ printf("Reference (%s) took %g secs [end sum=%g]\n",TO_STRING(ref_sqrt_DBL(x)),time_ref,ysum);
+ ysum=0;
+ start_t= read_HR_Timer();
+ for(x=0;x<655.365;x+=1.0/1062599)
+ 	{ysum+=sqrt_under_test(x);
+	}
+ end_t= read_HR_Timer();
+ time_cr=end_t-start_t;
+ printf("cr_xxx (%s) took %g secs [end sum=%g]\n",TO_STRING(sqrt_under_test(x)),time_cr,ysum); 
+ printf("Ratio of time_cr to time_ref=%g\n",time_cr/time_ref);
+ errs=0;
+ // first check is just used to initialise variables to sensible values, actual value of x used is not critical, but it must be a valid argument for the function under test  
+ x=0x1.fffffffffffffp-1;
+ y=ref_sqrt_LD((long double)x);
+ y_cr=sqrt_under_test(x);
+ e=fabsl((long double)y_cr-y); // error
+ me=e;// use this value as "baseline" for wider test below
+ me_x=x;
+ me_y=y;
+ rel_e=fabsl(e/y);// rel error [ relative to correct result]
+ m_rel_e=rel_e;
+ m_rel_e_x=x;
+ m_rel_e_y=y;
+ m_rel_a=e;	
+ rel_e=fabsl(me/y);
+ printf("Checking values in special_vals[]...\n");
+ for(int i=0;i<nos_elements_in(special_vals);++i)
+	{
+	 x=special_vals[i];
+	 yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+#if 1	 
+	 if(!(isnan(y_cr)==isnan(yr) && isinf(y_cr)==isinf(yr)))
+	 	{
+	 	 ++errs;
+	 	 printf("Error at x=%.20g: %s returns %.20g but should be (from %s) %.20g\n",x,TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 	}
+	 if(isnan(yr) || isinf(yr))
+	 	{
+	 	 continue;// - cannot check abs error of special values
+	 	}	 	
+#else
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error at x=%.20g: %s returns %g but should be (from %s) %g\n",x,TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+#endif	 	
+	 y=ref_sqrt_LD((long double)x);
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y;
+			 m_rel_a=e;	 	  	
+	 	  	}
+	 	}	 	
+	
+	}
+ printf("searching for larger errors...\n");	
+ /* now check a range of values 1009 is prime */
+ for(x=-65536.5;x<65536.5;x+=1.0/1009.0)
+ 	{yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 y=ref_sqrt_LD((long double)x);
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 
+			 m_rel_a=e;		  	
+	 	  	}
+	 	}
+ 	}
+ rel_e=fabsl(me/me_y);
+ printf("%s vs %s max abs difference found was %g (=%.3f bits) at %.20g\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),(double)me,(double)(-log2l(rel_e)),me_x);
+ printf(" max relative error found was %g (=%.3f bits) at %.20g\n",(double)m_rel_e,(double)(-log2l(m_rel_e)),m_rel_e_x); 
+ printf(" So accuracy of approximation is %.3f bits\n",exp2((double)DBL_MANT_DIG-(double)(-log2l(m_rel_e))));
+ // calculate ulp according to "accuracy" paper
+ nexty=nextafter(m_rel_e_y,DBL_MAX);// next floating point number up
+ printf("\n1ulp at x=%.20g, y=%.20g is %g\n",m_rel_e_x,m_rel_e_y,nexty-m_rel_e_y);
+ ulp_err=(double)(m_rel_a/(long double)(nexty-m_rel_e_y ));
+ printf("So accuracy of approximation %s vs %s is %.3f ulp\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),ulp_err);
+ if(ulp_err>0.5) 
+ 	{errs_ulp++ ;
+ 	 printf("**** Warning error >0.5ulp for %s ****\n",TO_STRING(sqrt_under_test(x)));
+ 	}
+ if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
+ errs=0; // ready for next test
+
+
+
+
+ 
+ // check pow(x,y) for x^1 - hopefully this is optimised as a special case as it equals x 
+#undef ref_sqrt_LD 
+#undef ref_sqrt_DBL
+#undef sqrt_under_test
+#define ref_sqrt_LD(x) ((long double)x) /*  function thats taken to be "exact" - either sqrtl(x) or __builtin_sqrtl(x) - must take a long double argument (x) and return a long double */
+#define ref_sqrt_DBL(x) __builtin_pow(x,1) /* function thats taken to be "exact" - either sqrt(x) or __builtin_sqrt(x) - must take a ldouble argument (x) and return a double - only used for NAM,INF */
+#define sqrt_under_test(x) cr_pow(x,1) /* function under test - normally here that is cr_sqrt(x), but can also test library sqrt - must take a double argument (x) and return a double */ 
+
+ printf("\nTesting %s vs %s : \n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)));
+ /* do timing */
+ 	{double ysum=0,x; // help optimiser by introducing a new scope for critical variables in timing loops
+	 start_t= read_HR_Timer();
+	 for(x=0;x<65536.5;x+=1.0/10091.0) // 1009, 10091 & 100907 are prime
+	 	{ysum+=ref_sqrt_DBL(x);
+		}
+	 end_t= read_HR_Timer();
+	 time_ref=end_t-start_t;
+	 printf("Reference (%s) took %g secs [end sum=%g]\n",TO_STRING(ref_sqrt_DBL(x)),time_ref,ysum);
+	 ysum=0;
+	 start_t= read_HR_Timer();
+	 for(x=0;x<65536.5;x+=1.0/10091.0)
+	 	{ysum+=sqrt_under_test(x);
+		}
+	 end_t= read_HR_Timer();
+	 time_cr=end_t-start_t;
+	 printf("cr_xxx (%s) took %g secs [end sum=%g]\n",TO_STRING(sqrt_under_test(x)),time_cr,ysum); 
+	 printf("Ratio of time_cr to time_ref=%g\n",time_cr/time_ref);
+	} 
  errs=0;
  // first check is just used to initialise variables to sensible values, actual value of x used is not critical, but it must be a valid argument for the function under test  
  x=0x1.fffffffffffffp-1;
@@ -2511,9 +3415,32 @@ int main(int argc, char *argv[])
  m_rel_a=e;	
  rel_e=fabsl(me/y);
 #if 1 /* Add test cases that caused failure with CORE-MATH - https://gitlab.inria.fr/core-math/core-math/-/jobs/7944869 */
-	/* note these test cases are NOT x^3 - the values for both x and power are specified and we use pow() and powl() as references */
- const double pow_special_vals_x[]={-0x1.10a688680a753p-93,0x0.0000000000001p-1022,0x1.fffffffffffffp-1 };
- const double pow_special_vals_pow[]={0x1.6p+3,0x0.0000000000001p-1022,0x0.0000000000001p-1022 };
+	/* note these test cases are NOT x^1 - the values for both x and power are specified and we use pow() and powl() as references */
+	/* PMi 1/1/2027 added special cass from C99 appendix F section F.9.4.4 */
+ const double pow_special_vals_x[]={-0x1.10a688680a753p-93,0x0.0000000000001p-1022,0x1.fffffffffffffp-1,0.0,-0.0,0.0,-0.0,0.0,-0.0,0.0,-0.0,-1,-1,
+  		+1,+1,+1,+1,1,1,1,
+		-NAN,-INFINITY,-1,0,1,INFINITY,NAN,
+		-NAN,-INFINITY,-1,0,1,INFINITY,NAN, 
+		-1, -1,
+		0.9999,-0.9999,
+		1.0001,-1.0001,
+		0.9999,-0.9999,
+		1.0001,-1.0001,
+		-INFINITY,-INFINITY,-INFINITY,-INFINITY,
+		INFINITY,INFINITY
+		  };
+ const double pow_special_vals_pow[]={0x1.6p+3,0x0.0000000000001p-1022,0x0.0000000000001p-1022,-1.5,-1.5,-2,-2,3,3,1.5,1.5,INFINITY,-INFINITY,
+  		-NAN,-INFINITY,-1,0,1,INFINITY,NAN,
+  		0,0,0,0,0,0,0,
+  		-0,-0,-0,-0,-0,-0,-0,
+  		2.5,-2.5,
+  		-INFINITY,-INFINITY,
+  		-INFINITY,-INFINITY,
+  		INFINITY,INFINITY,
+  		INFINITY,INFINITY,  		
+		-3,-2.5,3,2.5,
+		-2.5,2.5  
+		  };
  printf("Checking values in Power pairs of special values...\n"); 
  if(nos_elements_in(pow_special_vals_x) != nos_elements_in(pow_special_vals_pow))
  	{printf("Error in setup - sizes of pow_special_vals_x [%d] & pow_special_vals_pow [%d] are different!\n",(int)nos_elements_in(pow_special_vals_x),(int)nos_elements_in(pow_special_vals_pow));
@@ -2641,40 +3568,42 @@ int main(int argc, char *argv[])
  	}
  if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
  errs=0; // ready for next test
-
- // check pow(x,y) for x^0.5 (sqrt(x)
+ 
+  // check pow(x,y) for x^2 - hopefully this is optimised as a special case as it equals x*x 
 #undef ref_sqrt_LD 
 #undef ref_sqrt_DBL
 #undef sqrt_under_test
-#define ref_sqrt_LD(x) sqrtl((long double)x) /* __builtin_powl(x,0.5) function thats taken to be "exact" - either sqrtl(x) or __builtin_sqrtl(x) - must take a long double argument (x) and return a long double */
-#define ref_sqrt_DBL(x) __builtin_pow(x,0.5) /* function thats taken to be "exact" - either sqrt(x) or __builtin_sqrt(x) - must take a ldouble argument (x) and return a double - only used for NAM,INF */
-#define sqrt_under_test(x) cr_pow(x,0.5) /* function under test - normally here that is cr_sqrt(x), but can also test library sqrt - must take a double argument (x) and return a double */ 
+#define ref_sqrt_LD(x) ((long double)x*(long double)x) /* function thats taken to be "exact" - either sqrtl(x) or __builtin_sqrtl(x) - must take a long double argument (x) and return a long double */
+#define ref_sqrt_DBL(x) __builtin_pow(x,2) /* function thats taken to be "exact" - either sqrt(x) or __builtin_sqrt(x) - must take a ldouble argument (x) and return a double - only used for NAM,INF */
+#define sqrt_under_test(x) cr_pow(x,2) /* function under test - normally here that is cr_sqrt(x), but can also test library sqrt - must take a double argument (x) and return a double */ 
 
  printf("\nTesting %s vs %s : \n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)));
  /* do timing */
- ysum=0;
- start_t= read_HR_Timer();
- for(x=0;x<65536.5;x+=1.0/10091.0) // 1009, 10091 & 100907 are prime
- 	{ysum+=ref_sqrt_DBL(x);
-	}
- end_t= read_HR_Timer();
- time_ref=end_t-start_t;
- printf("Reference (%s) took %g secs [end sum=%g]\n",TO_STRING(ref_sqrt_DBL(x)),time_ref,ysum);
- ysum=0;
- start_t= read_HR_Timer();
- for(x=0;x<65536.5;x+=1.0/10091.0)
- 	{ysum+=sqrt_under_test(x);
-	}
- end_t= read_HR_Timer();
- time_cr=end_t-start_t;
- printf("cr_xxx (%s) took %g secs [end sum=%g]\n",TO_STRING(sqrt_under_test(x)),time_cr,ysum); 
- printf("Ratio of time_cr to time_ref=%g\n",time_cr/time_ref);
+ 	{double ysum=0,x; // help optimiser by introducing a new scope for critical variables in timing loops
+	 start_t= read_HR_Timer();
+	 for(x=0;x<65536.5;x+=1.0/10091.0) // 1009, 10091 & 100907 are prime
+	 	{ysum+=ref_sqrt_DBL(x);
+		}
+	 end_t= read_HR_Timer();
+	 time_ref=end_t-start_t;
+	 printf("Reference (%s) took %g secs [end sum=%g]\n",TO_STRING(ref_sqrt_DBL(x)),time_ref,ysum);
+	 ysum=0;
+	 start_t= read_HR_Timer();
+	 for(x=0;x<65536.5;x+=1.0/10091.0)
+	 	{ysum+=sqrt_under_test(x);
+		}
+	 end_t= read_HR_Timer();
 
+	 time_cr=end_t-start_t;
+	 printf("cr_xxx (%s) took %g secs [end sum=%g]\n",TO_STRING(sqrt_under_test(x)),time_cr,ysum); 
+	 printf("Ratio of time_cr to time_ref=%g\n",time_cr/time_ref);
+	} 
  errs=0;
  // first check is just used to initialise variables to sensible values, actual value of x used is not critical, but it must be a valid argument for the function under test  
  x=0x1.fffffffffffffp-1;
  y=ref_sqrt_LD((long double)x);
  y_cr=sqrt_under_test(x);
+
  e=fabsl((long double)y_cr-y); // error
  me=e;// use this value as "baseline" for wider test below
  me_x=x;
@@ -2684,7 +3613,8 @@ int main(int argc, char *argv[])
  m_rel_e_x=x;
  m_rel_e_y=y;
  m_rel_a=e;	
- rel_e=fabsl(me/y); 
+ rel_e=fabsl(me/y);
+	
  printf("Checking values in special_vals[]...\n");
  for(int i=0;i<nos_elements_in(special_vals);++i)
 	{
@@ -2767,34 +3697,288 @@ int main(int argc, char *argv[])
  if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
  errs=0; // ready for next test
  
- // check pow(x,y) for x^-0.5 (1/sqrt(x))
+  // check pow(x,y) for x^3 - this is optimised for a small subset of x values
 #undef ref_sqrt_LD 
 #undef ref_sqrt_DBL
 #undef sqrt_under_test
-#define ref_sqrt_LD(x) sqrtl(1.0L/(long double)x) /* __builtin_powl(x,-0.5) function thats taken to be "exact" - either sqrtl(x) or __builtin_sqrtl(x) - must take a long double argument (x) and return a long double */
-#define ref_sqrt_DBL(x) __builtin_pow(x,-0.5) /* function thats taken to be "exact" - either sqrt(x) or __builtin_sqrt(x) - must take a ldouble argument (x) and return a double - only used for NAM,INF */
-#define sqrt_under_test(x) cr_pow(x,-0.5) /* function under test - normally here that is cr_sqrt(x), but can also test library sqrt - must take a double argument (x) and return a double */ 
+#define ref_sqrt_LD(x) ((long double)x*(long double)x*(long double)x) /* __builtin_powl(x,3) function thats taken to be "exact" - either sqrtl(x) or __builtin_sqrtl(x) - must take a long double argument (x) and return a long double */
+#define ref_sqrt_DBL(x) __builtin_pow(x,3) /* function thats taken to be "exact" - either sqrt(x) or __builtin_sqrt(x) - must take a ldouble argument (x) and return a double - only used for NAM,INF */
+#define sqrt_under_test(x) cr_pow(x,3) /* function under test - normally here that is cr_sqrt(x), but can also test library sqrt - must take a double argument (x) and return a double */ 
 
  printf("\nTesting %s vs %s : \n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)));
  /* do timing */
- ysum=0;
- start_t= read_HR_Timer();
- for(x=1.0/10091.0;x<65536.5;x+=1.0/10091.0) // 1009, 10091 & 100907 are prime. Cannot start at 0 as 1/sqrt(0) is infinity
- 	{ysum+=ref_sqrt_DBL(x);
-	}
- end_t= read_HR_Timer();
- time_ref=end_t-start_t;
- printf("Reference (%s) took %g secs [end sum=%g]\n",TO_STRING(ref_sqrt_DBL(x)),time_ref,ysum);
- ysum=0;
- start_t= read_HR_Timer();
- for(x=1.0/10091.0;x<65536.5;x+=1.0/10091.0)
- 	{ysum+=sqrt_under_test(x);
-	}
- end_t= read_HR_Timer();
- time_cr=end_t-start_t;
- printf("cr_xxx (%s) took %g secs [end sum=%g]\n",TO_STRING(sqrt_under_test(x)),time_cr,ysum); 
- printf("Ratio of time_cr to time_ref=%g\n",time_cr/time_ref);
+ 	{double ysum=0,x; // help optimiser by introducing a new scope for critical variables in timing loops
+	 start_t= read_HR_Timer();
+	 for(x=0;x<65536.5;x+=1.0/10091.0) // 1009, 10091 & 100907 are prime
+	 	{ysum+=ref_sqrt_DBL(x);
+		}
+	 end_t= read_HR_Timer();
+	 time_ref=end_t-start_t;
+	 printf("Reference (%s) took %g secs [end sum=%g]\n",TO_STRING(ref_sqrt_DBL(x)),time_ref,ysum);
+	 ysum=0;
+	 start_t= read_HR_Timer();
+	 for(x=0;x<65536.5;x+=1.0/10091.0)
+	 	{ysum+=sqrt_under_test(x);
+		}
+	 end_t= read_HR_Timer();
 
+	 time_cr=end_t-start_t;
+	 printf("cr_xxx (%s) took %g secs [end sum=%g]\n",TO_STRING(sqrt_under_test(x)),time_cr,ysum); 
+	 printf("Ratio of time_cr to time_ref=%g\n",time_cr/time_ref);
+	} 
+ errs=0;
+ // first check is just used to initialise variables to sensible values, actual value of x used is not critical, but it must be a valid argument for the function under test  
+ x=0x1.fffffffffffffp-1;
+ y=ref_sqrt_LD((long double)x);
+ y_cr=sqrt_under_test(x);
+
+ e=fabsl((long double)y_cr-y); // error
+ me=e;// use this value as "baseline" for wider test below
+ me_x=x;
+ me_y=y;
+ rel_e=fabsl(e/y);// rel error [ relative to correct result]
+ m_rel_e=rel_e;
+ m_rel_e_x=x;
+ m_rel_e_y=y;
+ m_rel_a=e;	
+ rel_e=fabsl(me/y);
+	
+ printf("Checking values in special_vals[]...\n");
+ for(int i=0;i<nos_elements_in(special_vals);++i)
+	{
+	 x=special_vals[i];
+	 yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 y=ref_sqrt_LD((long double)x);
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 
+			 m_rel_a=e;		  	
+	 	  	}
+	 	}	 	
+	
+	}
+ printf("searching for larger errors...\n");	
+ /* now check a range of values 1009 is prime */
+ for(x=0;x<65536.5;x+=1.0/1009.0)
+ 	{yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 y=ref_sqrt_LD((long double)x);
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 
+			 m_rel_a=e;		  	
+	 	  	}
+	 	}
+ 	}
+ rel_e=fabsl(me/me_y);
+ printf("%s vs %s max abs difference found was %g (=%.3f bits) at %.20g\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),(double)me,(double)(-log2l(rel_e)),me_x);
+ printf(" max relative error found was %g (=%.3f bits) at %.20g\n",(double)m_rel_e,(double)(-log2l(m_rel_e)),m_rel_e_x); 
+ printf(" So accuracy of approximation is %.3f bits\n",exp2((double)DBL_MANT_DIG-(double)(-log2l(m_rel_e))));
+ // calculate ulp according to "accuracy" paper
+ nexty=nextafter(m_rel_e_y,DBL_MAX);// next floating point number up
+ printf("\n1ulp at x=%.20g, y=%.20g is %g\n",m_rel_e_x,m_rel_e_y,nexty-m_rel_e_y);
+ ulp_err=(double)(m_rel_a/(long double)(nexty-m_rel_e_y ));
+ printf("So accuracy of approximation %s vs %s is %.3f ulp\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),ulp_err);
+ if(ulp_err>0.5) 
+ 	{errs_ulp++ ;
+ 	 printf("**** Warning error >0.5ulp for %s ****\n",TO_STRING(sqrt_under_test(x)));
+ 	}
+ if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
+ errs=0; // ready for next test
+
+ // check pow(x,y) for x^0.5  - this should be optimised to sqrt(x)
+#undef ref_sqrt_LD 
+#undef ref_sqrt_DBL
+#undef sqrt_under_test
+#define ref_sqrt_LD(x) sqrtl((long double)x) /* __builtin_powl(x,0.5) function thats taken to be "exact" - either sqrtl(x) or __builtin_sqrtl(x) - must take a long double argument (x) and return a long double */
+#define ref_sqrt_DBL(x) __builtin_pow(x,0.5) /* function thats taken to be "exact" - either sqrt(x) or __builtin_sqrt(x) - must take a ldouble argument (x) and return a double - only used for NAM,INF */
+#define sqrt_under_test(x) cr_pow(x,0.5) /* function under test - normally here that is cr_sqrt(x), but can also test library sqrt - must take a double argument (x) and return a double */ 
+
+ printf("\nTesting %s vs %s : \n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)));
+ /* do timing */
+ 	{double ysum=0,x; // help optimiser by introducing a new scope for critical variables in timing loops
+	 start_t= read_HR_Timer();
+	 for(x=0;x<65536.5;x+=1.0/10091.0) // 1009, 10091 & 100907 are prime
+	 	{ysum+=ref_sqrt_DBL(x);
+		}
+	 end_t= read_HR_Timer();
+	 time_ref=end_t-start_t;
+	 printf("Reference (%s) took %g secs [end sum=%g]\n",TO_STRING(ref_sqrt_DBL(x)),time_ref,ysum);
+	 ysum=0;
+	 start_t= read_HR_Timer();
+	 for(x=0;x<65536.5;x+=1.0/10091.0)
+	 	{ysum+=sqrt_under_test(x);
+		}
+	 end_t= read_HR_Timer();
+
+	 time_cr=end_t-start_t;
+	 printf("cr_xxx (%s) took %g secs [end sum=%g]\n",TO_STRING(sqrt_under_test(x)),time_cr,ysum); 
+	 printf("Ratio of time_cr to time_ref=%g\n",time_cr/time_ref);
+	} 
+ errs=0;
+ // first check is just used to initialise variables to sensible values, actual value of x used is not critical, but it must be a valid argument for the function under test  
+ x=0x1.fffffffffffffp-1;
+ y=ref_sqrt_LD((long double)x);
+ y_cr=sqrt_under_test(x);
+ e=fabsl((long double)y_cr-y); // error
+ me=e;// use this value as "baseline" for wider test below
+ me_x=x;
+ me_y=y;
+ rel_e=fabsl(e/y);// rel error [ relative to correct result]
+ m_rel_e=rel_e;
+ m_rel_e_x=x;
+ m_rel_e_y=y;
+ m_rel_a=e;	
+ rel_e=fabsl(me/y); 
+ printf("Checking values in special_vals[]...\n");
+ for(int i=0;i<nos_elements_in(special_vals);++i)
+	{
+	 x=special_vals[i];
+	 yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s at x=%g returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),x,y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 y=ref_sqrt_LD((long double)x);
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 
+			 m_rel_a=e;		  	
+	 	  	}
+	 	}	 	
+	
+	}
+ printf("searching for larger errors...\n");	
+ /* now check a range of values 1009 is prime */
+ for(x=0;x<65536.5;x+=1.0/1009.0)
+ 	{yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s at x=%g returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),x,y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 y=ref_sqrt_LD((long double)x);
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 
+			 m_rel_a=e;		  	
+	 	  	}
+	 	}
+ 	}
+ rel_e=fabsl(me/me_y);
+ printf("%s vs %s max abs difference found was %g (=%.3f bits) at %.20g\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),(double)me,(double)(-log2l(rel_e)),me_x);
+ printf(" max relative error found was %g (=%.3f bits) at %.20g\n",(double)m_rel_e,(double)(-log2l(m_rel_e)),m_rel_e_x); 
+ printf(" So accuracy of approximation is %.3f bits\n",exp2((double)DBL_MANT_DIG-(double)(-log2l(m_rel_e))));
+ // calculate ulp according to "accuracy" paper
+ nexty=nextafter(m_rel_e_y,DBL_MAX);// next floating point number up
+ printf("\n1ulp at x=%.20g, y=%.20g is %g\n",m_rel_e_x,m_rel_e_y,nexty-m_rel_e_y);
+ ulp_err=(double)(m_rel_a/(long double)(nexty-m_rel_e_y ));
+ printf("So accuracy of approximation %s vs %s is %.3f ulp\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),ulp_err);
+ if(ulp_err>0.5) 
+ 	{errs_ulp++ ;
+ 	 printf("**** Warning error >0.5ulp for %s ****\n",TO_STRING(sqrt_under_test(x)));
+ 	}
+ if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
+ errs=0; // ready for next test
+ 
+ // check pow(x,y) for x^-1 (1/(x))
+#undef ref_sqrt_LD 
+#undef ref_sqrt_DBL
+#undef sqrt_under_test
+#define ref_sqrt_LD(x) (1.0L/(long double)x) /* __builtin_powl(x,-0.5) function thats taken to be "exact" - either sqrtl(x) or __builtin_sqrtl(x) - must take a long double argument (x) and return a long double */
+#define ref_sqrt_DBL(x) __builtin_pow(x,-1) /* function thats taken to be "exact" - either sqrt(x) or __builtin_sqrt(x) - must take a ldouble argument (x) and return a double - only used for NAM,INF */
+#define sqrt_under_test(x) cr_pow(x,-1) /* function under test - normally here that is cr_sqrt(x), but can also test library sqrt - must take a double argument (x) and return a double */ 
+
+ printf("\nTesting %s vs %s : \n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)));
+ /* do timing */
+ 	{double ysum=0,x; // help optimiser by introducing a new scope for critical variables in timing loops
+	 start_t= read_HR_Timer();
+	 for(x=1.0/10091.0;x<65536.5;x+=1.0/10091.0) // 1009, 10091 & 100907 are prime, note different starting value to avoid 1/0 (so we can check sum's are correct)
+	 	{ysum+=ref_sqrt_DBL(x);
+		}
+	 end_t= read_HR_Timer();
+	 time_ref=end_t-start_t;
+	 printf("Reference (%s) took %g secs [end sum=%g]\n",TO_STRING(ref_sqrt_DBL(x)),time_ref,ysum);
+	 ysum=0;
+	 start_t= read_HR_Timer();
+	 for(x=1.0/10091.0;x<65536.5;x+=1.0/10091.0)
+	 	{ysum+=sqrt_under_test(x);
+		}
+	 end_t= read_HR_Timer();
+	 time_cr=end_t-start_t;
+	 printf("cr_xxx (%s) took %g secs [end sum=%g]\n",TO_STRING(sqrt_under_test(x)),time_cr,ysum); 
+	 printf("Ratio of time_cr to time_ref=%g\n",time_cr/time_ref);
+	} 
  errs=0;
  // first check is just used to initialise variables to sensible values, actual value of x used is not critical, but it must be a valid argument for the function under test  
  x=0x1.fffffffffffffp-1;
@@ -2891,9 +4075,265 @@ int main(int argc, char *argv[])
  	}
  if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
  errs=0; // ready for next test 
+ 
+  // check pow(x,y) for x^-0.5 (1/sqrt(x))
+#undef ref_sqrt_LD 
+#undef ref_sqrt_DBL
+#undef sqrt_under_test
+#define ref_sqrt_LD(x) sqrtl(1.0L/(long double)x) /* __builtin_powl(x,-0.5) function thats taken to be "exact" - either sqrtl(x) or __builtin_sqrtl(x) - must take a long double argument (x) and return a long double */
+#define ref_sqrt_DBL(x) __builtin_pow(x,-0.5) /* function thats taken to be "exact" - either sqrt(x) or __builtin_sqrt(x) - must take a ldouble argument (x) and return a double - only used for NAM,INF */
+#define sqrt_under_test(x) cr_pow(x,-0.5) /* function under test - normally here that is cr_sqrt(x), but can also test library sqrt - must take a double argument (x) and return a double */ 
+
+ printf("\nTesting %s vs %s : \n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)));
+ /* do timing */
+ 	{double ysum=0,x; // help optimiser by introducing a new scope for critical variables in timing loops
+	 start_t= read_HR_Timer();
+	 for(x=1.0/10091.0;x<65536.5;x+=1.0/10091.0) // 1009, 10091 & 100907 are prime, note different starting value to avoid 1/0 (so we can check sum's are correct)
+	 	{ysum+=ref_sqrt_DBL(x);
+		}
+	 end_t= read_HR_Timer();
+	 time_ref=end_t-start_t;
+	 printf("Reference (%s) took %g secs [end sum=%g]\n",TO_STRING(ref_sqrt_DBL(x)),time_ref,ysum);
+	 ysum=0;
+	 start_t= read_HR_Timer();
+	 for(x=1.0/10091.0;x<65536.5;x+=1.0/10091.0)
+	 	{ysum+=sqrt_under_test(x);
+		}
+	 end_t= read_HR_Timer();
+	 time_cr=end_t-start_t;
+	 printf("cr_xxx (%s) took %g secs [end sum=%g]\n",TO_STRING(sqrt_under_test(x)),time_cr,ysum); 
+	 printf("Ratio of time_cr to time_ref=%g\n",time_cr/time_ref);
+	} 
+ errs=0;
+ // first check is just used to initialise variables to sensible values, actual value of x used is not critical, but it must be a valid argument for the function under test  
+ x=0x1.fffffffffffffp-1;
+ y=ref_sqrt_LD((long double)x);
+ y_cr=sqrt_under_test(x);
+ e=fabsl((long double)y_cr-y); // error
+ me=e;// use this value as "baseline" for wider test below
+ me_x=x;
+ me_y=y;
+ rel_e=fabsl(e/y);// rel error [ relative to correct result]
+ m_rel_e=rel_e;
+ m_rel_e_x=x;
+ m_rel_e_y=y;
+ m_rel_a=e;	
+ rel_e=fabsl(me/y); 
+ printf("Checking values in special_vals[]...\n");
+ for(int i=0;i<nos_elements_in(special_vals);++i)
+	{
+	 x=special_vals[i];
+	 yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 y=ref_sqrt_LD((long double)x);
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 
+			 m_rel_a=e;		  	
+	 	  	}
+	 	}	 	
+	
+	}
+ printf("searching for larger errors...\n");	
+ /* now check a range of values 1009 is prime */
+ for(x=0;x<65536.5;x+=1.0/1009.0)
+ 	{yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 y=ref_sqrt_LD((long double)x);
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 
+			 m_rel_a=e;		  	
+	 	  	}
+	 	}
+ 	}
+ rel_e=fabsl(me/me_y);
+ printf("%s vs %s max abs difference found was %g (=%.3f bits) at %.20g\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),(double)me,(double)(-log2l(rel_e)),me_x);
+ printf(" max relative error found was %g (=%.3f bits) at %.20g\n",(double)m_rel_e,(double)(-log2l(m_rel_e)),m_rel_e_x); 
+ printf(" So accuracy of approximation is %.3f bits\n",exp2((double)DBL_MANT_DIG-(double)(-log2l(m_rel_e))));
+ // calculate ulp according to "accuracy" paper
+ nexty=nextafter(m_rel_e_y,DBL_MAX);// next floating point number up
+ printf("\n1ulp at x=%.20g, y=%.20g is %g\n",m_rel_e_x,m_rel_e_y,nexty-m_rel_e_y);
+ ulp_err=(double)(m_rel_a/(long double)(nexty-m_rel_e_y ));
+ printf("So accuracy of approximation %s vs %s is %.3f ulp\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),ulp_err);
+ if(ulp_err>0.5) 
+ 	{errs_ulp++ ;
+ 	 printf("**** Warning error >0.5ulp for %s ****\n",TO_STRING(sqrt_under_test(x)));
+ 	}
+ if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
+ errs=0; // ready for next test 
+ 
+ // check pow(x,y) for x^(2/3) - which cannot be optimised - note when using powl() here we get 0.555ulp error
+ const double pow_y=2.0/3.0;
+#undef ref_sqrt_LD 
+#undef ref_sqrt_DBL
+#undef sqrt_under_test
+#ifndef __BORLANDC__
+ #define ref_sqrt_LD(x) (long double)powq(x,(__float128)( pow_y)) /*  function thats taken to be "exact" - either sqrtl(x) or __builtin_sqrtl(x) - must take a long double argument (x) and return a long double */
+#else
+  #define ref_sqrt_LD(x) (long double)powl(x,( pow_y)) /*  function thats taken to be "exact" -  C++Builder does not have powq() */
+#endif
+#define ref_sqrt_DBL(x) __builtin_pow(x,pow_y) /* function thats taken to be "exact" - either sqrt(x) or __builtin_sqrt(x) - must take a ldouble argument (x) and return a double - only used for NAM,INF */
+#define sqrt_under_test(x) cr_pow(x,pow_y) /* function under test - normally here that is cr_sqrt(x), but can also test library sqrt - must take a double argument (x) and return a double */ 
+
+ printf("\nTesting %s vs %s for pow_y=%.20g: \n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),pow_y);
+ /* do timing */
+ 	{double ysum=0,x; // help optimiser by introducing a new scope for critical variables in timing loops 
+	 start_t= read_HR_Timer();
+	 for(x=0;x<65536.5;x+=1.0/10091.0) // 1009, 10091 & 100907 are prime. 
+	 	{ysum+=ref_sqrt_DBL(x);
+		}
+	 end_t= read_HR_Timer();
+	 time_ref=end_t-start_t;
+	 printf("Reference (%s) took %g secs [end sum=%g]\n",TO_STRING(ref_sqrt_DBL(x)),time_ref,ysum);
+	 ysum=0;
+	 start_t= read_HR_Timer();
+	 for(x=0;x<65536.5;x+=1.0/10091.0)
+	 	{ysum+=sqrt_under_test(x);
+		}
+	 end_t= read_HR_Timer();
+	 time_cr=end_t-start_t;
+	 printf("cr_xxx (%s) took %g secs [end sum=%g]\n",TO_STRING(sqrt_under_test(x)),time_cr,ysum); 
+	 printf("Ratio of time_cr to time_ref=%g\n",time_cr/time_ref);
+	}
+ errs=0;
+ // first check is just used to initialise variables to sensible values, actual value of x used is not critical, but it must be a valid argument for the function under test  
+ x=0x1.fffffffffffffp-1;
+ y=ref_sqrt_LD((long double)x);
+ y_cr=sqrt_under_test(x);
+ e=fabsl((long double)y_cr-y); // error
+ me=e;// use this value as "baseline" for wider test below
+ me_x=x;
+ me_y=y;
+ rel_e=fabsl(e/y);// rel error [ relative to correct result]
+ m_rel_e=rel_e;
+ m_rel_e_x=x;
+ m_rel_e_y=y;
+ m_rel_a=e;	
+ rel_e=fabsl(me/y); 
+ printf("Checking values in special_vals[]...\n");
+ for(int i=0;i<nos_elements_in(special_vals);++i)
+	{
+	 x=special_vals[i];
+	 yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 y=ref_sqrt_LD((long double)x);
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 
+			 m_rel_a=e;		  	
+	 	  	}
+	 	}	 	
+	
+	}
+ printf("searching for larger errors...\n");	
+ /* now check a range of values 1009 is prime */
+ for(x=0;x<65536.5;x+=1.0/1009.0)
+ 	{yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 y=ref_sqrt_LD((long double)x);
+ 	 e=fabsl((long double)y_cr-y); // abs error
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 
+			 m_rel_a=e;		  	
+	 	  	}
+	 	}
+ 	}
+ rel_e=fabsl(me/me_y);
+ printf("%s vs %s max abs difference found was %g (=%.3f bits) at %.20g\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),(double)me,(double)(-log2l(rel_e)),me_x);
+ printf(" max relative error found was %g (=%.3f bits) at %.20g\n",(double)m_rel_e,(double)(-log2l(m_rel_e)),m_rel_e_x); 
+ printf(" So accuracy of approximation is %.3f bits\n",exp2((double)DBL_MANT_DIG-(double)(-log2l(m_rel_e))));
+ // calculate ulp according to "accuracy" paper
+ nexty=nextafter(m_rel_e_y,DBL_MAX);// next floating point number up
+ printf("\n1ulp at x=%.20g, y=%.20g is %g\n",m_rel_e_x,m_rel_e_y,nexty-m_rel_e_y);
+ ulp_err=(double)(m_rel_a/(long double)(nexty-m_rel_e_y ));
+ printf("So accuracy of approximation %s vs %s is %.3f ulp\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),ulp_err);
+ if(ulp_err>0.5) 
+ 	{errs_ulp++ ;
+ 	 printf("**** Warning error >0.5ulp for %s ****\n",TO_STRING(sqrt_under_test(x)));
+ 	}
+ if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
+ errs=0; // ready for next test 
+
 #endif /* CHECK_MAIN_CR_FUNCTIONS */
 
- printf("\nchecking derived functions:\n");
+ printf("\nchecking derived functions (and matching cr_xxx() functions):\n");
 
  // check tan(x) = sin(x)/cos(x) vs f128 tan(x) 
 #undef ref_sqrt_LD 
@@ -3028,6 +4468,146 @@ int main(int argc, char *argv[])
  printf("So accuracy of approximation vs %s is %.3f ulp\n",TO_STRING(ref_sqrt_LD(x)),(double)(m_rel_a/(long double)(nexty-m_rel_e_y )));
  if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
  errs=0; // ready for next test
+
+ // check tan(x) = cr_tan() vs f128 tan(x) 
+#undef ref_sqrt_LD 
+#undef ref_sqrt_DBL
+#undef sqrt_under_test
+#ifndef __BORLANDC__
+ #define ref_sqrt_LD(x) tanq(x) /* function thats taken to be "exact" - either sqrtl(x) or __builtin_sqrtl(x) - must take a long double argument (x) and return a long double */
+#else
+ #define ref_sqrt_LD(x) tanl(x)
+#endif
+#define ref_sqrt_DBL(x) __builtin_tan(x) /* function thats taken to be "exact" - either sqrt(x) or __builtin_sqrt(x) - must take a ldouble argument (x) and return a double - only used for NAM,INF */
+#define sqrt_under_test(x) cr_tan(x) /* function under test - normally here that is cr_sqrt(x), but can also test library sqrt - must take a double argument (x) and return a double */ 
+
+ printf("\nTesting %s vs %s : \n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)));
+ /* do timing */
+ ysum=0;
+ start_t= read_HR_Timer();
+ for(x=0;x<65536.5;x+=1.0/1009.0) // 1009, 10091 & 100907 are prime
+ 	{ysum+=ref_sqrt_DBL(x);
+	}
+ end_t= read_HR_Timer();
+ time_ref=end_t-start_t;
+ printf("Reference (%s) took %g secs [end sum=%g]\n",TO_STRING(ref_sqrt_DBL(x)),time_ref,ysum);
+ ysum=0;
+ start_t= read_HR_Timer();
+ for(x=0;x<65536.5;x+=1.0/1009.0)
+ 	{ysum+=sqrt_under_test(x);
+	}
+ end_t= read_HR_Timer();
+ time_cr=end_t-start_t;
+ printf("cr_xxx (%s) took %g secs [end sum=%g]\n",TO_STRING(sqrt_under_test(x)),time_cr,ysum); 
+ printf("Ratio of time_cr to time_ref=%g\n",time_cr/time_ref);
+
+ errs=0;
+ // first check is just used to initialise variables to sensible values, actual value of x used is not critical, but it must be a valid argument for the function under test  
+ x=0x1.fffffffffffffp-1;
+ y128=ref_sqrt_LD((__float128)x);
+ y=(long double)y128;
+ y_cr=sqrt_under_test(x);
+ e128=fabsq((__float128)y_cr-y); // error
+ e=e128;
+ me=e;// use this value as "baseline" for wider test below
+ me_x=x;
+ me_y=y;
+ rel_e=fabsl(e/y);// rel error [ relative to correct result]
+ m_rel_e=rel_e;
+ m_rel_e_x=x;
+ m_rel_e_y=y;
+ m_rel_a=e;	
+ m_rel_a128=e128;
+ rel_e=fabsl(me/y); 
+ printf("Checking values in special_vals[]...\n");
+ for(int i=0;i<nos_elements_in(special_vals);++i)
+	{
+	 x=special_vals[i];
+	 yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 if(x>1000.0 || x<-1000.0) continue; // x is in radians so large values are "silly"
+	 y128=ref_sqrt_LD((__float128)x);
+	 y=(long double)y128;
+	 e128=fabsq((__float128)y_cr-y); // error
+	 e=e128;
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 	
+			 m_rel_a=e;	  
+			 m_rel_a128=e128;	
+	 	  	}
+	 	}	 	
+	
+	}
+ printf("searching for larger errors...\n");	
+ /* now check a range of values 100907 is prime 65.5365 is a little above 20*PI */
+ for(x=0;x<65.5365;x+=1.0/100907.0)
+ 	{yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 y128=ref_sqrt_LD((__float128)x);
+	 y=(long double)y128;
+	 e128=fabsq((__float128)y_cr-y); // error
+	 e=e128;
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 	
+			 m_rel_a=e;	  
+			 m_rel_a128=e128;	
+	 	  	}
+	 	}
+ 	}
+ rel_e=fabsl(me/me_y);
+ printf("%s vs %s max abs difference found was %g (=%.3f bits) at %.20g\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),(double)me,(double)(-log2l(rel_e)),me_x);
+ my_printf(" max relative error found was %g (=%.3f bits) at %.20g where abs error was %.20Lg and expected y was %.20g\n",(double)m_rel_e,(double)(-log2l(m_rel_e)),m_rel_e_x,(long double)m_rel_a128,m_rel_e_y);
+ printf(" So accuracy of approximation is %.3f bits\n",exp2((double)DBL_MANT_DIG-(double)(-log2l(m_rel_e))));
+ // calculate ulp according to "accuracy" paper
+ nexty=nextafter(m_rel_e_y,DBL_MAX);// next floating point number up
+ printf("\n1ulp at x=%.20g, y=%.20g is %g\n",m_rel_e_x,m_rel_e_y,nexty-m_rel_e_y);
+ ulp_err=(double)(m_rel_a/(long double)(nexty-m_rel_e_y ));
+ printf("So accuracy of approximation %s vs %s is %.3f ulp\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),ulp_err);
+ if(ulp_err>0.5) 
+ 	{errs_ulp++ ;
+ 	 printf("**** Warning error >0.5ulp for %s ****\n",TO_STRING(sqrt_under_test(x)));
+ 	}
+ if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
+ errs=0; // ready for next test
+
 
  // check asin(x) = atan2 (x, sqrt ((1.0 + x) * (1.0 - x)))
  // note asin(x) only valid for -1<=x<=1
@@ -3164,6 +4744,148 @@ int main(int argc, char *argv[])
  if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
  errs=0; // ready for next test
  
+  // check asin(x) = cr_asin()
+ // note asin(x) only valid for -1<=x<=1
+#undef ref_sqrt_LD 
+#undef ref_sqrt_DBL
+#undef sqrt_under_test
+#ifndef __BORLANDC__
+ #define ref_sqrt_LD(x) asinq(x) /* function thats taken to be "exact" - either sqrtl(x) or __builtin_sqrtl(x) - must take a long double argument (x) and return a long double */
+#else
+ #define ref_sqrt_LD(x) asinl(x)
+#endif
+#define ref_sqrt_DBL(x) __builtin_asin(x) /* function thats taken to be "exact" - either sqrt(x) or __builtin_sqrt(x) - must take a ldouble argument (x) and return a double - only used for NAM,INF */
+#define sqrt_under_test(x) cr_asin(x) /* function under test - normally here that is cr_sqrt(x), but can also test library sqrt - must take a double argument (x) and return a double */ 
+
+ printf("\nTesting %s vs %s : \n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)));
+ /* do timing */
+ ysum=0;
+ start_t= read_HR_Timer();
+ for(x=-1;x<=1;x+=1.0/10091.0e4) // 1009, 10091 & 100907 are prime
+ 	{ysum+=ref_sqrt_DBL(x);
+	}
+ end_t= read_HR_Timer();
+ time_ref=end_t-start_t;
+ printf("Reference (%s) took %g secs [end sum=%g]\n",TO_STRING(ref_sqrt_DBL(x)),time_ref,ysum);
+ ysum=0;
+ start_t= read_HR_Timer();
+ for(x=-1;x<=1;x+=1.0/10091.0e4)
+ 	{ysum+=sqrt_under_test(x);
+	}
+ end_t= read_HR_Timer();
+ time_cr=end_t-start_t;
+ printf("cr_xxx (%s) took %g secs [end sum=%g]\n",TO_STRING(sqrt_under_test(x)),time_cr,ysum); 
+ printf("Ratio of time_cr to time_ref=%g\n",time_cr/time_ref);
+
+ errs=0;
+ // first check is just used to initialise variables to sensible values, actual value of x used is not critical, but it must be a valid argument for the function under test  
+ x=0x1.fffffffffffffp-1;
+ y128=ref_sqrt_LD((__float128)x);
+ y=(long double)y128;
+ y_cr=sqrt_under_test(x);
+ e128=fabsq((__float128)y_cr-y); // error
+ e=e128;
+ me=e;// use this value as "baseline" for wider test below
+ me_x=x;
+ me_y=y;
+ rel_e=fabsl(e/y);// rel error [ relative to correct result]
+ m_rel_e=rel_e;
+ m_rel_e_x=x;
+ m_rel_e_y=y;
+ m_rel_a=e;	
+ m_rel_a128=e128;
+ rel_e=fabsl(me/y); 
+ printf("Checking values in special_vals[]...\n");
+ for(int i=0;i<nos_elements_in(special_vals);++i)
+	{
+	 x=special_vals[i];
+	 yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 if(x>1000.0 || x<-1000.0) continue; // x is in radians so large values are "silly"
+	 y128=ref_sqrt_LD((__float128)x);
+	 y=(long double)y128;
+	 e128=fabsq((__float128)y_cr-y); // error
+	 e=e128;
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 	
+			 m_rel_a=e;	  
+			 m_rel_a128=e128;	
+	 	  	}
+	 	}	 	
+	
+	}
+ printf("searching for larger errors...\n");	
+ /* now check a range of values 1062599 is prime  */
+ for(x=-1;x<=1;x+=1.0/1062599.0e1)
+ 	{yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 y128=ref_sqrt_LD((__float128)x);
+	 y=(long double)y128;
+	 e128=fabsq((__float128)y_cr-y); // error
+	 e=e128;
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 	
+			 m_rel_a=e;	  
+			 m_rel_a128=e128;	
+	 	  	}
+	 	}
+ 	}
+ rel_e=fabsl(me/me_y);
+ printf("%s vs %s max abs difference found was %g (=%.3f bits) at %.20g\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),(double)me,(double)(-log2l(rel_e)),me_x);
+ my_printf(" max relative error found was %g (=%.3f bits) at %.20g where abs error was %.20Lg and expected y was %.20g\n",(double)m_rel_e,(double)(-log2l(m_rel_e)),m_rel_e_x,(long double)m_rel_a128,m_rel_e_y); 
+ printf(" So accuracy of approximation is %.3f bits\n",exp2((double)DBL_MANT_DIG-(double)(-log2l(m_rel_e))));
+ // calculate ulp according to "accuracy" paper
+ nexty=nextafter(m_rel_e_y,DBL_MAX);// next floating point number up
+ printf("\n1ulp at x=%.20g, y=%.20g is %g\n",m_rel_e_x,m_rel_e_y,nexty-m_rel_e_y);
+ ulp_err=(double)(m_rel_a/(long double)(nexty-m_rel_e_y ));
+ printf("So accuracy of approximation %s vs %s is %.3f ulp\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),ulp_err);
+ if(ulp_err>0.5) 
+ 	{errs_ulp++ ;
+ 	 printf("**** Warning error >0.5ulp for %s ****\n",TO_STRING(sqrt_under_test(x)));
+ 	}
+ if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
+ errs=0; // ready for next test
+ 
+ 
+ 
  // check acos(x) = atan2 (sqrt ((1.0 + x) * (1.0 - x)), x) =>  1-x^2 can be (more accurately) calculated by fma as fma(x,-x,1)
  // acos(x) is only valid for -1<=x<=1
 #undef ref_sqrt_LD 
@@ -3298,6 +5020,149 @@ int main(int argc, char *argv[])
  printf("So accuracy of approximation vs %s is %.3f ulp\n",TO_STRING(ref_sqrt_LD(x)),(double)(m_rel_a/(long double)(nexty-m_rel_e_y )));
  if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
  errs=0; // ready for next test 
+
+ // check acos(x) = cr_acos()
+ // acos(x) is only valid for -1<=x<=1
+#undef ref_sqrt_LD 
+#undef ref_sqrt_DBL
+#undef sqrt_under_test
+#ifndef __BORLANDC__
+ #define ref_sqrt_LD(x) acosq(x) /* function thats taken to be "exact" - either sqrtl(x) or __builtin_sqrtl(x) - must take a long double argument (x) and return a long double */
+#else
+ #define ref_sqrt_LD(x) acosl(x)
+#endif
+#define ref_sqrt_DBL(x) __builtin_acos(x) /* function thats taken to be "exact" - either sqrt(x) or __builtin_sqrt(x) - must take a ldouble argument (x) and return a double - only used for NAM,INF */
+#define sqrt_under_test(x) cr_acos(x) /* function under test - normally here that is cr_sqrt(x), but can also test library sqrt - must take a double argument (x) and return a double */ 
+
+ printf("\nTesting %s vs %s : \n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)));
+ /* do timing */
+ ysum=0;
+ start_t= read_HR_Timer();
+ for(x=-1;x<=1;x+=1.0/10091.0e4) // 1009, 10091 & 100907 are prime
+ 	{ysum+=ref_sqrt_DBL(x);
+	}
+ end_t= read_HR_Timer();
+ time_ref=end_t-start_t;
+ printf("Reference (%s) took %g secs [end sum=%g]\n",TO_STRING(ref_sqrt_DBL(x)),time_ref,ysum);
+ ysum=0;
+ start_t= read_HR_Timer();
+ for(x=-1;x<1;x+=1.0/10091.0e4)
+ 	{ysum+=sqrt_under_test(x);
+	}
+ end_t= read_HR_Timer();
+ time_cr=end_t-start_t;
+ printf("cr_xxx (%s) took %g secs [end sum=%g]\n",TO_STRING(sqrt_under_test(x)),time_cr,ysum); 
+ printf("Ratio of time_cr to time_ref=%g\n",time_cr/time_ref);
+
+ errs=0;
+ // first check is just used to initialise variables to sensible values, actual value of x used is not critical, but it must be a valid argument for the function under test  
+ x=0x1.fffffffffffffp-1;
+ y128=ref_sqrt_LD((__float128)x);
+ y=(long double)y128;
+ y_cr=sqrt_under_test(x);
+ e128=fabsq((__float128)y_cr-y); // error
+ e=e128;
+ me=e;// use this value as "baseline" for wider test below
+ me_x=x;
+ me_y=y;
+ rel_e=fabsl(e/y);// rel error [ relative to correct result]
+ m_rel_e=rel_e;
+ m_rel_e_x=x;
+ m_rel_e_y=y;
+ m_rel_a=e;	
+ m_rel_a128=e128;
+ rel_e=fabsl(me/y); 
+ printf("Checking values in special_vals[]...\n");
+ for(int i=0;i<nos_elements_in(special_vals);++i)
+	{
+	 x=special_vals[i];
+	 yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 if(x>1000.0 || x<-1000.0) continue; // x is in radians so large values are "silly"
+	 y128=ref_sqrt_LD((__float128)x);
+	 y=(long double)y128;
+	 e128=fabsq((__float128)y_cr-y); // error
+	 e=e128;
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 	
+			 m_rel_a=e;	  
+			 m_rel_a128=e128;	
+	 	  	}
+	 	}	 	
+	
+	}
+ printf("searching for larger errors...\n");	
+ /* now check a range of values 1062599 is prime 65.5365 is a little above 20*PI */
+ for(x=-1;x<=1;x+=1.0/1062599.0e1)
+ 	{yr=ref_sqrt_DBL(x);
+	 y_cr=sqrt_under_test(x);
+	 if(isnan(yr) || isinf(yr))
+	 	{
+		 if(isnan(y_cr)!=isnan(yr) && isinf(y_cr)!=isinf(yr))
+	 		{++errs;
+	 		 printf("Error: %s returns %g but should be (from %s) %g\n",TO_STRING(sqrt_under_test(x)),y_cr,TO_STRING(ref_sqrt_DBL(x)),yr);
+	 		}
+	 	 continue;// allows indenting below to match next loop below
+	 	}
+	 y128=ref_sqrt_LD((__float128)x);
+	 y=(long double)y128;
+	 e128=fabsq((__float128)y_cr-y); // error
+	 e=e128;
+ 	 if(e>me)
+ 	 	{me=e;
+ 	 	 me_x=x;
+ 	 	 me_y=y;
+ 	 	}
+ 	  if(fabs(yr)>=DBL_MIN) /* we need to avoid dividing by denorms as that reduces the dynamic range and we end up with a smaller result in ulp terms */
+ 	  	{
+	 	 rel_e=fabsl(e/y); // rel error [ relative to correct result]
+	 	 if(rel_e>m_rel_e)
+	 	  	{
+			 m_rel_e=rel_e;
+			 m_rel_e_x=x; 
+			 m_rel_e_y=y; 	
+			 m_rel_a=e;	  
+			 m_rel_a128=e128;	
+	 	  	}
+	 	}
+ 	}
+ rel_e=fabsl(me/me_y);
+ printf("%s vs %s max abs difference found was %g (=%.3f bits) at %.20g\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),(double)me,(double)(-log2l(rel_e)),me_x);
+ my_printf(" max relative error found was %g (=%.3f bits) at %.20g where abs error was %.20Lg and expected y was %.20g\n",(double)m_rel_e,(double)(-log2l(m_rel_e)),m_rel_e_x,(long double)m_rel_a128,m_rel_e_y); 
+ printf(" So accuracy of approximation is %.3f bits\n",exp2((double)DBL_MANT_DIG-(double)(-log2l(m_rel_e))));
+ // calculate ulp according to "accuracy" paper
+ nexty=nextafter(m_rel_e_y,DBL_MAX);// next floating point number up
+ printf("\n1ulp at x=%.20g, y=%.20g is %g\n",m_rel_e_x,m_rel_e_y,nexty-m_rel_e_y);
+ ulp_err=(double)(m_rel_a/(long double)(nexty-m_rel_e_y ));
+ printf("So accuracy of approximation %s vs %s is %.3f ulp\n",TO_STRING(sqrt_under_test(x)),TO_STRING(ref_sqrt_LD(x)),ulp_err);
+ if(ulp_err>0.5) 
+ 	{errs_ulp++ ;
+ 	 printf("**** Warning error >0.5ulp for %s ****\n",TO_STRING(sqrt_under_test(x)));
+ 	}
+ if(errs!=0) {tot_errs++; printf("Warning: %d errors found in NAN/INF handling\n",errs);}
+ errs=0; // ready for next test 
+
+
+
 
  /* check sin(x) vs f128 sin(x) - using recurrence #1 below to step by a fixed amount
  	 cos(x+d)=cos(x)-(a*cos(x)+b*sin(x))

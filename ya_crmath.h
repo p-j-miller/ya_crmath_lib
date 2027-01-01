@@ -9,64 +9,43 @@
 Version 1.1 
 	adds "derived" functions ya_tan(), ya_asin(), ya_acos() which are not correctly rounded and have errors > 0.500ulp (very similar to the errors with the UCRT), but will give consistent results between different compilers/operating systems / processors
 	ya_sin(),ya_cos(),ya_exp() and ya_log() functions added which use a hybrid of the algorithms in llvm maths functions and the CORE MATHS functions to give faster execution speed  (and less sensitivity to the use of the FMA instruction except in ll_exp) with identical accuracy
+
+Version 1.2
+	Updated to most recent core_maths release - this made the cr_xxx functions faster than the ya_xxx functions in all cases. 
+ 	
+Version 2.0
+  adds additional functions so full set of cr_xxx functions for C89/C90 provided.
+   Added cr_asin(), cr_acos(),cr_atan(), cr_cosh(), cr_sinh(), cr_tanh(), cr_log10(), cr_tan()
+   ya_pow() function - significant speed ups for x^0, x^1, x^2,  x^0.5 (these were already special cases in the code, but the test for them has now been moved earlier in the code to avoid unnecessary calculations) and x^-1
  
   These functions optionally support errno - this can be configured in ya_crmath_config.h (by default they are configured not to use errno)
   
-Execution times (relative to "built in double" function) 1v1  [ so values >1* take longer]. 
-=====================================
-Note "no fma" means use of hardware fma instruction was disabled, and it was emulated in software/
-
-Function no fma	-mfma	comments
- cr_sqrt		1.00* 	1.00	(using __builtin_sqrt(x) )
- cr_sqrt		4.01* 	4.02	(using C implementation in cr_sqrt.c )
- cr_log			2.85*	1.30
- cr_exp			1.78*	1.21
- cr_sin			6.25*	3.45
- cr_cos			5.77*	3.27
- cr_atan2		1.35*	1.20
- cr_power	2.58*	1.21	power(x,3)
-					2.94*	1.37	power(x,0.5)
-					2.65*	1.19	power(x,-0.5)
-				
-ya_xxx functions:
- ya_log			1.52*	1.19 
- ya_exp		1.90*	1.20
- ya_sin			2.63*	1.91
- ya_cos		2.73*	1.96
-				
-derived functions:			error without FMA 	error using FMA		error using UCRT function
- ya_tan			3.54 *	2.43   	1.212ulp					1.212ulp				1.32 ulp
- ya_asin		3.65*	2.95		1.099 ulp  				0.869 ulp				0.960 ulp
- ya_acos 		3.51*	2.83		1.311 ulp  				1.195 ulp				0.932 ulp
- sin/cos		0.54*	0.41		1.7e9 ulp using recurrence below  ("sum" in test program is accurate, this error is near x=2pi where sin(x) is 0 so the size of 1ulp is 2.65-23, the abs error is only  4.6e-14 )
- 
-                 -------------------------------------------------------------------------------------------------
-
-1v2 timings - with fma enabled (-mfma), gcc 16.2.0
+Timings - with fma enabled (-mfma), gcc 16.2.0 - timing given as a multiplier where 1.00 means the same speed, 2.00 means took twice as long as standard compiler implementation (which is not correctly rounded)
 =================================
-Function 	-mfma	comments
- cr_sqrt		1.00	(using __builtin_sqrt(x) )
- cr_sqrt		4.11	(using C implementation in cr_sqrt.c )
- cr_log			1.16
- cr_exp			1.20
- cr_sin			1.40 Note dramatic speedup compared to 1v1, 1v2 is nearly 2.5* faster than 1v1 for cr_sin()
- cr_cos			1.50 Note dramatic speedup compared to 1v1, 1v2 is nearly 2.2* faster than 1v1 for cr_cos()
- cr_atan2		1.23
- cr_power	1.22	power(x,3)
-					1.37	power(x,0.5)
-					1.21	power(x,-0.5)
-				
-ya_xxx functions:
- ya_log			1.16 
- ya_exp		1.23
- ya_sin			1.87
- ya_cos		1.97
-				
-derived functions:			error using FMA		error using UCRT function
- ya_tan			1.91   			1.212ulp					1.32 ulp								Note this is also significantly ( 1.27*) faster than 1v1
- ya_asin		2.84				0.869 ulp					0.960 ulp
- ya_acos 		2.92				1.195 ulp					0.932 ulp
- sin/cos		0.22				1.7e9 ulp using recurrence below  ("sum" in test program is accurate, this error is near x=2pi where sin(x) is 0 so the size of 1ulp is 2.65-23, the abs error is only  4.6e-14 )
+Function 	 1v1-m64	1v2-m64 2v0-m32	2v0-m64			comments
+ cr_sqrt		1.00		1.00		1.00				1.00				(using __builtin_sqrt(x) )
+ cr_sqrt		4.02		4.11	  11.43				4.11				(using C implementation in cr_sqrt.c )
+ cr_log			1.30		1.16		1.11				1.19
+ cr_log10		n/a		n/a		1.09				1.46
+ cr_exp			1.21		1.20		1.40				1.22
+ cr_sin			3.45		1.40 	0.87				1.44				
+ cr_cos			3.27		1.50		0.90				1.46				
+ cr_atan2		1.20		1.23		0.60				1.19
+ cr_atan		n/a		n/a		1.24				1.92
+ cr_cosh		n/a		n/a		0.25				0.79
+ cr_sinh		n/a		n/a		0.31				0.85
+ cr_tanh		n/a		n/a		0.36				0.91
+ cr_pow	    n/a	  18.75		7.80				3.59		x^1 = x (compiler optimiser does this for baseline)
+				    n/a	  19.71		6.58				3.81		x^2 = x*x (compiler optimiser does this for baseline)
+					1.21		1.22		0.95				1.10		x^3
+					1.37		1.37		0.32				0.24		x^0.5 =sqrt(x)
+					n/a		n/a		8.18				4.26		x^-1 = 1/x (compiler optimiser does this for baseline)
+					1.19		1.21		0.82				1.18		x^-0.5 = 1/sqrt(x)
+					n/a		1.08		0.96				1.09		x^(2/3) = x^0.66666666666666662966	
+cr_tan			n/a		n/a		2.16				2.65
+cr_asin			n/a		n/a		0.70				1.49				
+cr_acos		n/a		n/a		0.91				1.62
+
  
  Numerical Recipes says "If your programs runtime is dominated by evaluating trigonometric functions you are probably doing something wrong"!
  It then offers the following recurrence to step sin/cos by a constant increment d from the previous value x (if initial x=0, sin(0)=0 and cos(0)=1)
@@ -138,6 +117,14 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 	double cr_log(double x);
 	double cr_pow(double x, double y);
 	double cr_sin(double x);
+	double cr_tan(double x);
+	double cr_asin(double x);
+	double cr_acos(double x);
+	double cr_atan(double x);
+	double cr_sinh(double x);
+	double cr_cosh(double x);
+	double cr_tanh(double x);
+	double cr_log10(double x);
 #if defined(__has_builtin) && __has_builtin(__builtin_sqrt)  && defined(__SSE2__) /*  is builtin for gcc and clang - we also need at least SSE2 as that introduced the SQRTSD instruction that gives an accurate sqrt of a double */
  #define cr_sqrt(x) __builtin_sqrt(x) /* https://members.loria.fr/PZimmermann/papers/accuracy.pdf says built in functions on gcc and clang are accurate to 0.500 ulp and are correctly rounded [ and they are significantly faster than C code in cr_sqrt.c as they typically compile to 1 assembly instruction ] */
  // note that for gcc -fno-math-errno  also gives a significant speedup where errno is not needed.
@@ -189,8 +176,8 @@ inline static double ya_acos(double x)
  return cr_atan2(cr_sqrt(__builtin_fma(x,-x,1.0)),x);
 }
  
- #ifdef YA_CRMATH_LIB_REPLACE  /* if defined cr_xxx,ll_xxx and ya_xxx routines will replace standard C functions */
-  #if 0 /* use the ya_xxx functions instead of cr_xxx functions , at 1v2 and with gcc 16.2.0, these are slower than the cr_xxx functions while giving exactly the same values */
+ #ifdef YA_CRMATH_LIB_REPLACE  /* if defined cr_xxx,ll_xxx and/or ya_xxx routines will replace standard C functions */
+  #if 0 /* 1 means use the ya_xxx functions instead of cr_xxx functions , at 1v2 and with gcc 16.2.0, these are slower than the cr_xxx functions while giving exactly the same values */
   #define sin(x) ya_sin(x)
   #define cos(x) ya_cos(x)
   #define log(x) ya_log(x)
@@ -201,13 +188,24 @@ inline static double ya_acos(double x)
   #define log(x) cr_log(x)  
   #define exp(x) cr_exp(x)  
 #endif  
-  #define atan2(y,x) cr_atan2(y,x)
-  #define pow(x,y) cr_pow(x,y)
+  #define atan2(y,x) cr_atan2((y),(x))
+  #define pow(x,y) cr_pow((x),(y))
   #define  sqrt(x) cr_sqrt(x)
+ #if 1 /* 2v0 functions all correctly rounded */
+ 	#define tan(x) cr_tan( x);
+	#define asin(x) cr_asin( x);
+	#define acos(x) cr_acos( x);
+	#define atan(x) cr_atan( x);
+	#define sinh(x) cr_sinh( x);
+	#define cosh(x) cr_cosh( x);
+	#define tanh(x) cr_tanh( x);
+	#define log10(x) cr_log10( x);
+#else /* these are the functions available in 1v2 */
   // note the next few functions give an error that is worse than 0.500 ulp, (see above but <=1.31ulp so still very small and almost identical to the <=1.32 with the UCRT)  but their results are repeatable
   #define tan(x) ya_tan(x)
   #define asin(x) ya_asin(x)
   #define acos(x) ya_acos(x)
+ #endif
  #endif
  
  #ifdef __cplusplus

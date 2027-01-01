@@ -53,6 +53,10 @@ SOFTWARE.
 
    This code corresponds to reference [5].       
 */
+/* 30/12/2026 Peter Miller - added special cases for x^0, x^1, x^2, x^0.5, x^-1 
+							  some of these were present, but placed after a lot of work was already done so did not give the expected speed-up
+							- also added CORE_MATH_SUPPORT_INEXACT as supporting the inexact bit takes quite a lot of code.
+*/
 
 #include <stdio.h> // needed in case of rounding-test failure
 #include <stdint.h>
@@ -62,7 +66,7 @@ SOFTWARE.
 #include <errno.h>
 #endif
 #include <fenv.h> // for fegetround, FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, ...
-#ifdef __x86_64__
+#ifdef __SSE_MATH__ /* Peter Miller: was __x86_64__ now __SSE_MATH__ as we can only use _mm_getcsr() and _mm_setcsr() when SSE is used for maths */
 #include <x86intrin.h>
 #define FLAG_T uint32_t
 #else
@@ -90,7 +94,7 @@ SOFTWARE.
 static FLAG_T
 get_flag (void)
 {
-#if defined(__x86_64__)
+#if defined(__SSE_MATH__) /* Peter Miller: was __x86_64__ now __SSE_MATH__ as we can only use _mm_getcsr() and _mm_setcsr() when SSE is used for maths */
   return _mm_getcsr ();
 #else
   fexcept_t flag;
@@ -102,7 +106,7 @@ get_flag (void)
 static void
 set_flag (FLAG_T flag)
 {
-#if defined(__x86_64__)
+#if defined(__SSE_MATH__) /* Peter Miller: was __x86_64__ now __SSE_MATH__ as we can only use _mm_getcsr() and _mm_setcsr() when SSE is used for maths */
   _mm_setcsr (flag);
 #else
   fesetexceptflag (&flag, FE_INEXACT | FE_UNDERFLOW);
@@ -1348,6 +1352,7 @@ exact_pow (double *r, double x, double y, const dint64_t *z,
   return 1;
 }
 
+#ifdef CORE_MATH_SUPPORT_INEXACT
 // return non-zero if x^y is exact (and exactly representable as a double)
 static int
 is_exact (double x, double y)
@@ -1494,6 +1499,13 @@ is_exact (double x, double y)
      and we need e*n+t <= 1024 */
   return -1074 <= e * (int) n && e * (int) n + t <= 1024;
 }
+#else
+// return non-zero if x^y is exact (and exactly representable as a double)
+static int
+is_exact (double x, double y)
+{return 0;// default to "not exact" - this only effects fp env flags, it does not change the actual value returned by cr_pow()
+}
+#endif /* CORE_MATH_SUPPORT_INEXACT */
 
 // Correctly rounded power function
 double cr_pow (double x, double y) {
@@ -1502,8 +1514,57 @@ double cr_pow (double x, double y) {
 
   f64_u _x = {.f = x};
   f64_u _y = {.f = y};
-
-  if (__builtin_expect((_x.u >= 0x7ff0000000000000 || _y.u >= 0x7ff0000000000000), 0)) {
+  /* Peter Miller - first check various special (simple) values for y - note at this point we have not done any checks for special values (nan,inf) - don't use any fp operations as do not want to change flags */
+  uint_fast16_t y_sexp=_y.u>>52;/* sign and exponent of y */
+  if((_y.u&0xfffffffffffff )==0)
+     // 0x3ff0000000000000, 0x4000000000000000 , 0x3fe0000000000000, 0x0000000000000000 & 0x8000000000000000 all have mantissa of zero due to hidden bit, so use this to avoid lots of branches on critical path
+  	 {/* check these with the most likely 1st - based on awk scripts in particular ^2 and ^0.5  would appear to be the most common, with the others being very rare */
+	  if(y_sexp==0x400) // y=2.0 - can calculate x*x directly (but use same code as originally done much later)
+	    {
+#ifdef CORE_MATH_SUPPORT_ERRNO
+		 FLAG_T flag = get_flag (); // this just does what original code did - we get fp flags before doing any fp operations
+#endif		 	    
+		 double z = x * x;// ths may change fp flags
+#ifdef CORE_MATH_SUPPORT_ERRNO
+		 // this just does what original code did
+		 int exact = is_exact (x, y);
+		 if (exact)
+		    // restore inexact flag
+		    set_flag (flag);		 
+	     if (__builtin_fabs (x) >= 0x1p512)
+	      	errno = ERANGE; // overflow
+	     /* we have underflow for |x| < 2^-511, since even for RNDU and
+	       x = nextbelow(2^-511), x^2 would be rounded to 0x1.fffffffffffffp-1023
+	       with unbouded exponent range, which is not representable */
+	     else if (__builtin_fabs (x) < 0x1p-511 && !exact)
+	      	errno = ERANGE; // underflow
+#endif
+	     return z;
+	    }
+	  else if(y_sexp==0x3fe) // y=0.5 => sqrt(x)
+	  	{/* this is not quite as simple as expected as pow(-inf,0.5) is defined as giving +inf (C99 appendix F section F.9.4.4), whereas sqrt(-inf) returns NAN and a domain error */
+	  	 if(_x.u==0xfff0000000000000) /* -inf */
+		   	{ 	  
+			 return INFINITY; // note original code did not set errno, so we do not 	
+		   	}
+	  	 return __builtin_sqrt(x);
+	  	}
+	  else if(y_sexp==0x000 || y_sexp==0x800   ) // +/-0 , IEC60559 says pow(x,+/=0) = 1 for any x (even nan)
+	  	return 1.0; 
+	  else if(y_sexp==0x3ff) // y=1.0
+	   	return x;
+	  else if(y_sexp==0xBff) // y= -1.0 (BFF=3ff+800) ie 1/x
+	    {double z = 1.0/x;
+#ifdef CORE_MATH_SUPPORT_ERRNO
+		 // it does not appear to be necessary to use get_flag() etc here as 1/x above should set flags correctly and no other fp operations have been used	
+	     if (__builtin_isinf (z) )
+	      	errno = ERANGE; // overflow - note underflow is not possible (as we can use denorms for small numbers, but their is no equivalent for large numbers)
+#endif
+	     return z;
+	    }
+	 }
+   /* now check for special values, nan/inf */	
+  if (__builtin_expect((_x.u >= 0x7ff0000000000000 || y_sexp>= 0x7ff ), 0)) { // 2nd part was _y.u >= 0x7ff0000000000000, but we already have y_sexp so use it here
 
     if (__builtin_isnan(x)) {
       // IEEE 754-2019: pow(x,+/-0) = 1 if x is not a signaling NaN
@@ -1626,10 +1687,12 @@ double cr_pow (double x, double y) {
 
   /* first deal with the case x <= 0 */
   if (x <= 0.0) {
+  
+#if 0 /* PMI - already dealt with y==0 at start */  
     /* pow(x,+/-0) is 1 if x is not a signaling NaN. */
     if (y == 0.0)
       return 1.0;
-
+#endif
     switch (_x.u) {
 
     // x = +0.0
@@ -1731,10 +1794,15 @@ double cr_pow (double x, double y) {
      Overflow: the largest absolute value of log(x) is obtained for x=2^-1074,
      with |log(x)| < 745. Thus to avoid a spurious overflow we require
      |y| < 2^1014. */
-  int ey = (_y.u >> 52) & 0x7ff;
+#if 1
+  y_sexp &= 0x7ff; // y_sexp=_y.u>>52 (at very start of this function) 
+  if (__builtin_expect (y_sexp < 0x36 || y_sexp >= 0x7f5, 0))
+    lh = ll = NAN;
+#else
+  int ey = (_y.u >> 52) & 0x7ff;  
   if (__builtin_expect (ey < 0x36 || ey >= 0x7f5, 0))
     lh = ll = NAN;
-
+#endif
   // approximate y * log(x)
   double rh, rl;
   s_mul (&rh, &rl, y, lh, ll);
@@ -1786,6 +1854,7 @@ double cr_pow (double x, double y) {
   /* the idea of returning res_max instead of res_min is due to Laurent
      Théry: it is better in case of underflow since res_max = +0 always. */
 
+#if 0 /* PMi: already dealt with simple cases at start of function */
   // Easy cases
   if (y == 1.0)
     return s * x;
@@ -1809,6 +1878,7 @@ double cr_pow (double x, double y) {
 
   if (y == 0.0)
     return 1.0;
+#endif /* 0 - PMi */   
 #endif /* ENABLE_FP */
 
   uint64_t rd; // used in the 2nd and 3rd phases
